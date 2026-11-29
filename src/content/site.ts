@@ -1,10 +1,9 @@
 /*
-  Self-serve sign-up and sign-in on the website. OFF until Supabase Auth, email (Resend) and the
-  database are live in production (owner, 2026-11-21): every "Start free", plan and "Sign in"
-  button sends visitors to Book a demo instead, and the Sign in links are hidden. The pages
-  themselves (/sign-in, /sign-up) still exist. Set to true to switch sign-up back on.
+  Sign-up switch. Open since 2026-11-29 (owner): "Start free", plan and "Try a prompt" buttons go
+  to sign-up and the Sign in links show. Set to false to send visitors to Book a demo instead
+  (the /sign-in and /sign-up pages keep working either way).
 */
-export const SIGN_UP_OPEN = false;
+export const SIGN_UP_OPEN = true;
 
 /** The main call to action: Start free while sign-up is open, otherwise Book a demo. */
 export const PRIMARY_CTA = SIGN_UP_OPEN ? { label: "Start free", href: "/signup" } : { label: "Book a demo", href: "/demo" };

@@ -380,3 +380,9 @@ How it is wired: `docs/app.md`. Decisions:
   chosen to fit NZ tourism and hospitality and avoiding visible brands and famous landmarks.
   The owner's files were removed from `public/media/` (they remain in git history).
 - The no-business-names and "example videos" rules from 2026-11-28 still apply.
+
+## Sign-up open on the website (2026-11-29)
+
+- **`SIGN_UP_OPEN = true`** at the owner's request: "Start free", plan and prompt buttons go to
+  sign-up again and the Sign in links are back. Supabase Auth, Resend email (link-scanner-safe
+  Confirm page), the database (TLS, `reeldeal_web`) and R2 storage are all live in production.
