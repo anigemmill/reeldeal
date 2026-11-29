@@ -50,15 +50,15 @@ export const TOURISM: IndustrySolution = {
   lead: "Your guides, staff and guests already film the best bits. Turn that footage into a steady stream of on-brand reels, ads and website videos.",
   assurances: ["Works from a phone", "Your footage stays yours", "Built for small teams"],
   hero: {
-    media: "tourism-valley-lookout",
-    thumbs: ["tourism-steam-boardwalk", "tourism-couple-boardwalk", "tourism-crater-lake"],
+    media: "tourism-hero",
+    thumbs: ["tourism-thumb-1", "tourism-thumb-2", "tourism-thumb-3"],
     sample: { business: "Guided walks", summary: "3 options from 46 clips, for “Spring sunrise tours, book now”." },
   },
   segments: [
     {
       id: "tours",
       label: "Tours and activities",
-      media: "forest-ride",
+      media: "fit-tours",
       description: "Every tour is a new shoot. Turn guide footage into reels the same day.",
       videos: [
         { title: "Today on the trail", format: "9:16 · 20s" },
@@ -69,7 +69,7 @@ export const TOURISM: IndustrySolution = {
     {
       id: "accommodation",
       label: "Accommodation",
-      media: "lake-kayak",
+      media: "fit-accommodation",
       description: "Rooms, views and the little touches. Keep your listing and socials fresh.",
       videos: [
         { title: "Wake up to this", format: "9:16 · 15s" },
@@ -80,7 +80,7 @@ export const TOURISM: IndustrySolution = {
     {
       id: "attractions",
       label: "Attractions",
-      media: "geo-valley",
+      media: "fit-attractions",
       description: "Big moments that sell themselves, cut for every channel and season.",
       videos: [
         { title: "What to expect on your visit", format: "16:9 · 60s" },
@@ -91,7 +91,7 @@ export const TOURISM: IndustrySolution = {
     {
       id: "hospitality",
       label: "Hospitality",
-      media: "lodge-night",
+      media: "fit-hospitality",
       description: "Menus, events and atmosphere, posted while it is still this week’s news.",
       videos: [
         { title: "New season menu", format: "4:5 · 20s" },
@@ -102,7 +102,7 @@ export const TOURISM: IndustrySolution = {
     {
       id: "destinations",
       label: "Destinations",
-      media: "coast-sail",
+      media: "fit-destinations",
       description: "Many operators, one story. Pool partner footage into campaign-ready edits.",
       videos: [
         { title: "Summer in the region", format: "16:9 · 60s" },
@@ -115,10 +115,10 @@ export const TOURISM: IndustrySolution = {
     title: { lead: "Content for every season,", accent: "from one shoot." },
     lead: "Re-cut the same library for each campaign instead of reshooting.",
     items: [
-      { when: "Peak season", title: "Launch and fill", media: "coast-sail", prompt: "Summer is here, book your spot", tone: "tint" },
-      { when: "Shoulder", title: "Deals and quieter days", media: "alpine-sunrise", prompt: "Midweek special, 20% off", tone: "muted" },
-      { when: "Winter", title: "Cosy escapes", media: "geo-valley", prompt: "Hot pools on a cold night", tone: "primary" },
-      { when: "Events", title: "Holidays and one-offs", media: "lodge-night", prompt: "New Year’s Eve at the lodge", tone: "dark" },
+      { when: "Peak season", title: "Launch and fill", media: "season-peak", prompt: "Summer is here, book your spot", tone: "tint" },
+      { when: "Shoulder", title: "Deals and quieter days", media: "season-shoulder", prompt: "Midweek special, 20% off", tone: "muted" },
+      { when: "Winter", title: "Cosy escapes", media: "season-winter", prompt: "Hot pools on a cold night", tone: "primary" },
+      { when: "Events", title: "Holidays and one-offs", media: "season-events", prompt: "New Year’s Eve at the lodge", tone: "dark" },
     ],
   },
   reasons: {
