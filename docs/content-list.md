@@ -8,25 +8,16 @@ All imagery on the site is currently drawn placeholder art from 9 scenes in
 (and `poster` for video) on an entry there; pages reference ids and need no changes. New
 shots need new entries in that file.
 
-## Status (2026-11-28)
+## Status (2026-11-29)
 
-Real media from the owner's Drive folder ("Reel deal", one subfolder per slot) is in
-`public/media/` and registered in `src/content/media.ts` (52 files, 25 MB; originals were
-1.4 GB). Processing: stills at most 1600 px WebP; hero clips are the first 12 s, muted,
-cropped to 3:4, 720 × 960 H.264 under 4 MB, each with a WebP poster. The owner confirmed
-permission for all of it; businesses are never named on the site.
+Every picture and video slot on the public website now uses **Pexels stock** (free licence, no
+attribution required), replacing the owner's own files at the owner's request. 90 files, 39 MB,
+in `public/media/`, registered in `src/content/media.ts`; sources in `docs/media-credits.md`.
+Stills are at most 1600 px WebP; hero clips are 12 s, muted, 3:4, 720 × 960 H.264 under 4 MB
+with a WebP poster. Businesses are never named, and the Showcase stays labelled as samples.
 
-| Area | Status |
-|---|---|
-| Home hero (12 tiles) | Real reels. The centre tile plays its clip. Two of the 14 supplied were left out (one names a business on screen; one event crowd shot shows sponsor banners) |
-| Home bento (Autopilot phone, Studio preview, library tile, batch stack) and Tourism panel | Real |
-| Home prompt wall (4 feature cards, small cards) | **Still placeholders**: the Drive copies were all the same food photo. Re-upload needed |
-| Product (editor, phones, brand orbit, library, export) | Real |
-| Tourism: hero and 3 thumbnails | Real |
-| Tourism: Find your fit (5), Seasons (4) | **Still placeholders**: the Drive copies were all the same boardwalk photo. Re-upload needed |
-| Showcase | 3 real (Sunset sailing, New season menu, Meet your guides); the rest and the featured story await the re-upload. Still labelled as samples |
-| About gallery (3) | Real |
-| Site header menu tiles | Placeholders (not in the Drive folder) |
+The app's own sample screens (dashboard, Autopilot and Studio previews) still use the drawn
+placeholder scenes. Replace the stock with the owner's or customers' footage whenever it is cleared.
 
 ## How sizes were worked out
 

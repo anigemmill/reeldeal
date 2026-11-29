@@ -78,15 +78,15 @@ function StudioIllustration() {
       <div aria-hidden className="flex min-h-0 flex-1 gap-3">
         <div className="hidden w-[18%] flex-col gap-2 rounded-lg bg-surface p-2.5 md:flex">
           <span className="font-mono text-[10px] text-ink-muted">CLIPS</span>
-          {(["product-steaming-cliff", "product-water-ripples", "product-steaming-shore", "product-lake-sunset"] as const).map((id) => (
+          {(["product-clip-1", "product-clip-2", "product-clip-3", "product-clip-4"] as const).map((id) => (
             <div key={id} className="relative aspect-video overflow-hidden rounded-md">
               <MediaArt asset={getMedia(id)} />
             </div>
           ))}
         </div>
         <div className="relative min-w-0 flex-1 overflow-hidden rounded-lg">
-          <MediaArt asset={getMedia("product-swans-dawn")} />
-          <PlaceholderTag asset={getMedia("product-swans-dawn")} />
+          <MediaArt asset={getMedia("product-editor")} />
+          <PlaceholderTag asset={getMedia("product-editor")} />
           <span className="absolute inset-x-[18%] bottom-6 rounded-md bg-media-veil/70 px-3 py-2 text-center text-sm font-semibold text-on-media">
             Wake up to this.
           </span>
@@ -152,7 +152,7 @@ export function AutopilotSection() {
             <span className="font-display text-base leading-tight font-semibold">What is this video for?</span>
             <span className="rounded-lg border border-line bg-surface p-2 text-[11px]">A 20s reel for the summer sunset cruise</span>
             <div className="grid grid-cols-3 gap-1">
-              {(["product-drone-wake", "product-cruise-guests", "product-cruise-hills", "product-cruise-lunch", "product-drone-boat", "product-boat-wake"] as const).map((id) => (
+              {(["product-grid-1", "product-grid-2", "product-grid-3", "product-grid-4", "product-grid-5", "product-grid-6"] as const).map((id) => (
                 <div key={id} className="relative aspect-square overflow-hidden rounded-md">
                   <MediaArt asset={getMedia(id)} />
                 </div>
@@ -176,7 +176,7 @@ export function AutopilotSection() {
           <Phone className="hidden sm:flex">
             <span className="font-mono text-[9px] text-ink-muted">REVIEW</span>
             <span className="font-display text-base leading-tight font-semibold">Pick your favourite</span>
-            {(["product-cruise-guests", "product-boat-wake"] as const).map((id, i) => (
+            {(["product-grid-2", "product-grid-1"] as const).map((id, i) => (
               <div key={id} className={cn("relative h-20 overflow-hidden rounded-lg", i === 0 && "ring-2 ring-ai")}>
                 <MediaArt asset={getMedia(id)} />
                 <span className="absolute bottom-1 left-1 rounded-pill bg-media-veil/60 px-1.5 text-[9px] text-on-media">Option {i + 1}</span>
@@ -398,7 +398,7 @@ export function ExportSection() {
           {EXPORT_FORMATS.map((f) => (
             <li key={f.ratio} className="flex flex-col items-center gap-3">
               <div className={cn("relative overflow-hidden rounded-[14px] border-2 border-primary-foreground", f.size)} aria-hidden>
-                <MediaArt asset={getMedia("product-drone-wake-export")} />
+                <MediaArt asset={getMedia("product-export")} />
               </div>
               <span className="font-mono text-[13px]">{f.ratio}</span>
               <span className="text-[13px]">{f.use}</span>

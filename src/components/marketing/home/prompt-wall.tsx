@@ -16,7 +16,7 @@ import { SIGN_UP_OPEN } from "@/content/site";
   scrolling columns of video cards, each with the prompt that made it, and a
   featured card that types its prompt live. CSS marquee, off for reduced motion.
 */
-const SCENES: MediaId[] = ["lake-kayak", "alpine-sunrise", "forest-ride", "geo-valley", "coast-sail", "lodge-night", "vineyard-gold", "beach-turquoise", "harbour-blue"];
+const SCENES: MediaId[] = ["wall-1", "wall-2", "wall-3", "wall-4", "wall-5", "wall-6", "wall-7", "wall-8", "wall-9"];
 const FILLS = ["bg-tint text-on-tint", "bg-surface-muted text-ink", "bg-primary text-primary-foreground", "bg-ai text-ai-foreground", "bg-surface text-ink"];
 const COLUMN_ANIM = ["rd-marquee-up 38s", "rd-marquee-down 46s", "rd-marquee-up 52s", "rd-marquee-down 34s"];
 

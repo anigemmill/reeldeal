@@ -7,18 +7,18 @@ import type { MediaId } from "./media";
 */
 
 export const HERO_TILES: { media: MediaId; title: string; meta: string }[] = [
-  { media: "hero-brunch", title: "Weekend brunch", meta: "REEL · 0:20" },
-  { media: "hero-rotomahana", title: "Lake cruise", meta: "REEL · 0:10" },
-  { media: "hero-chef", title: "Degustation night", meta: "REEL · 0:14" },
-  { media: "hero-trail-rider", title: "On the trail", meta: "REEL · 1:26" },
-  { media: "hero-conch", title: "Call to gather", meta: "REEL · 0:21" },
-  { media: "hero-steam-vent", title: "Steam and sulphur", meta: "REEL · 0:19" },
-  { media: "hero-volunteers", title: "Thank you, volunteers", meta: "REEL · 0:30" },
-  { media: "hero-light-show", title: "After dark", meta: "REEL · 0:23" },
-  { media: "hero-waka-haul", title: "All hands", meta: "REEL · 1:15" },
-  { media: "hero-welcome", title: "Welcome", meta: "REEL · 0:54" },
-  { media: "hero-bet-youve-never", title: "Village walk", meta: "REEL · 0:30" },
-  { media: "hero-gallery-guide", title: "Meet the guide", meta: "REEL · 2:09" },
+  { media: "hero-1", title: "Waterfall walk", meta: "REEL · 0:12" },
+  { media: "hero-2", title: "Paddle out", meta: "REEL · 0:12" },
+  { media: "hero-6", title: "Morning coffee", meta: "REEL · 0:12" },
+  { media: "hero-5", title: "Silica terraces", meta: "REEL · 0:12" },
+  { media: "hero-8", title: "Trail day", meta: "REEL · 0:12" },
+  { media: "hero-7", title: "Chef's table", meta: "REEL · 0:12" },
+  { media: "hero-3", title: "Golden hour paddle", meta: "REEL · 0:12" },
+  { media: "hero-10", title: "Room ready", meta: "REEL · 0:12" },
+  { media: "hero-4", title: "Steam valley", meta: "REEL · 0:12" },
+  { media: "hero-9", title: "Ride the ridge", meta: "REEL · 0:12" },
+  { media: "hero-11", title: "Campfire stories", meta: "REEL · 0:12" },
+  { media: "hero-12", title: "Gondola views", meta: "REEL · 0:12" },
 ];
 
 export const HERO_PROMPTS = [
@@ -30,10 +30,10 @@ export const HERO_PROMPTS = [
 ];
 
 export const WALL_FEATURED: { prompt: string; media: MediaId }[] = [
-  { prompt: "Wedding venue tour, 45 seconds", media: "vineyard-gold" },
-  { prompt: "Weekend specials for Instagram", media: "harbour-blue" },
-  { prompt: "Meet our guides", media: "forest-ride" },
-  { prompt: "Hot pools at golden hour", media: "geo-valley" },
+  { prompt: "Wedding venue tour, 45 seconds", media: "wall-wedding" },
+  { prompt: "Weekend specials for Instagram", media: "wall-specials" },
+  { prompt: "Meet our guides", media: "wall-guides" },
+  { prompt: "Hot pools at golden hour", media: "wall-hot-pools" },
 ];
 
 export const WALL_PROMPTS = [

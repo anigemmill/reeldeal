@@ -372,3 +372,11 @@ How it is wired: `docs/app.md`. Decisions:
   stays labelled as a sample gallery until customer videos exist.
 - **Media lives in `public/media/`** (25 MB) for now; move to object storage behind a CDN if the
   library grows.
+
+## Stock media on the website (2026-11-29)
+
+- **The owner asked for every website photo and video to be free stock instead of their own
+  footage.** All 90 slots now use Pexels files (licence: free commercial use, no attribution),
+  chosen to fit NZ tourism and hospitality and avoiding visible brands and famous landmarks.
+  The owner's files were removed from `public/media/` (they remain in git history).
+- The no-business-names and "example videos" rules from 2026-11-28 still apply.

@@ -57,7 +57,7 @@ export function SiteHeader({ className }: { className?: string }) {
 }
 
 function MobileMenu() {
-  const tiles = (["lake-kayak", "geo-valley", "coast-sail"] as const).map(getMedia);
+  const tiles = (["menu-1", "menu-2", "menu-3"] as const).map(getMedia);
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
