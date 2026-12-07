@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, ExternalLink, Film, LayoutTemplate, Lock, Music, Search, TrendingUp, Type } from "lucide-react";
+import { Clock, ExternalLink, Film, LayoutTemplate, Lock, Music, Pencil, Search, TrendingUp, Type, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -20,14 +20,16 @@ import { cn } from "@/lib/utils";
   Templates gallery (docs/templates-plan.md). No design file exists yet: built from the
   app's existing patterns and tokens. Cards show the template's structure (scenes drawn to
   length) rather than a sample video, because there is no licensed sample footage yet.
-  Trend templates (published by Reeldeal staff) come first, labelled with the date added.
+  The workspace's own templates come first ("Yours"), then trend templates (published by
+  Reeldeal staff, labelled with the date added), then Reeldeal's evergreen formats.
 */
 
 type Format = "9:16" | "1:1" | "16:9" | "4:5";
 type Summary = {
-  id: string; name: string; summary: string; tier: string; available: boolean; industries: string[]; goals: string[]; formats: Format[];
+  id: string; name: string; summary: string; kind: string; tier: string; available: boolean; industries: string[]; goals: string[]; formats: Format[];
   duration_seconds: number; scenes: number; footage_shots: number;
   trend: { added_at: string; retires_at: string; example_links: string[] } | null;
+  custom: { brand_id: string | null; brand_name: string | null; updated_at: string } | null;
   structure: { seconds: number; footage: boolean }[];
 };
 
@@ -38,33 +40,42 @@ export function TemplatesScreen({
   templates, plan, projects, brands, canEdit, staff = false,
 }: {
   templates: Summary[];
-  plan: { name: string; template_tier: string };
+  plan: { name: string; template_tier: string; custom_templates?: number | null };
   projects: { id: string; name: string }[];
   brands: { id: string; name: string }[];
   canEdit: boolean;
   staff?: boolean;
 }) {
-  const [trendingOnly, setTrendingOnly] = useState(false);
+  const [show, setShow] = useState<"all" | "yours" | "trending">("all");
   const [industry, setIndustry] = useState<string | null>(null);
   const [goal, setGoal] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return templates.filter((t) => (!trendingOnly || t.trend) && (!industry || t.industries.includes(industry)) && (!goal || t.goals.includes(goal)) && (!q || `${t.name} ${t.summary}`.toLowerCase().includes(q)));
-  }, [templates, industry, goal, query, trendingOnly]);
+    return templates.filter((t) => (show === "all" || (show === "trending" ? t.trend : t.custom)) && (!industry || t.industries.includes(industry)) && (!goal || t.goals.includes(goal)) && (!q || `${t.name} ${t.summary}`.toLowerCase().includes(q)));
+  }, [templates, industry, goal, query, show]);
   const trends = templates.filter((t) => t.trend).length;
+  const yours = templates.filter((t) => t.custom).length;
+  const customAllowed = plan.custom_templates !== 0;
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="font-display text-[32px] font-semibold tracking-[-0.03em]">Templates</h1>
-          {staff ? (
-            <Button asChild variant="secondary">
-              <Link href="/templates/trends">Manage trends</Link>
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {staff ? (
+              <Button asChild variant="secondary">
+                <Link href="/templates/trends">Manage trends</Link>
+              </Button>
+            ) : null}
+            {customAllowed || yours ? (
+              <Button asChild variant="secondary">
+                <Link href="/templates/yours">Your templates</Link>
+              </Button>
+            ) : null}
+          </div>
         </div>
         <p className="max-w-2xl text-ink-muted">
           Proven short-video formats. Pick one and Reeldeal fills it with your own analysed footage, ready to edit in Studio. Nothing is charged until you render.
@@ -79,15 +90,22 @@ export function TemplatesScreen({
         </div>
         <FilterRow label="Industry" value={industry} onChange={setIndustry} options={INDUSTRIES.map((k) => ({ value: k, label: INDUSTRY_LABELS[k] }))} />
         <FilterRow label="Goal" value={goal} onChange={setGoal} options={GOALS.map((k) => ({ value: k, label: GOAL_LABELS[k] }))} />
-        {trends ? (
+        {trends || yours ? (
           <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-2">
             <span className="w-16 text-sm text-ink-muted">Show</span>
-            <PillToggle size="sm" pressed={!trendingOnly} onClick={() => setTrendingOnly(false)}>
+            <PillToggle size="sm" pressed={show === "all"} onClick={() => setShow("all")}>
               All
             </PillToggle>
-            <PillToggle size="sm" pressed={trendingOnly} onClick={() => setTrendingOnly(true)}>
-              <TrendingUp aria-hidden /> Trending now ({trends})
-            </PillToggle>
+            {yours ? (
+              <PillToggle size="sm" pressed={show === "yours"} onClick={() => setShow(show === "yours" ? "all" : "yours")}>
+                <UserRound aria-hidden /> Yours ({yours})
+              </PillToggle>
+            ) : null}
+            {trends ? (
+              <PillToggle size="sm" pressed={show === "trending"} onClick={() => setShow(show === "trending" ? "all" : "trending")}>
+                <TrendingUp aria-hidden /> Trending now ({trends})
+              </PillToggle>
+            ) : null}
           </div>
         ) : null}
       </section>
@@ -107,9 +125,19 @@ export function TemplatesScreen({
                         <TrendingUp aria-hidden /> Trending · {day(t.trend.added_at)}
                       </Badge>
                     ) : null}
+                    {t.custom ? (
+                      <Badge tone="neutral" size="sm">
+                        <UserRound aria-hidden /> Yours
+                      </Badge>
+                    ) : null}
+                    {t.custom?.brand_name ? (
+                      <Badge tone="outline" size="sm">
+                        <Lock aria-hidden /> {t.custom.brand_name}
+                      </Badge>
+                    ) : null}
                     {t.available ? null : (
                       <Badge tone="outline" size="sm">
-                        <Lock aria-hidden /> Paid plans
+                        <Lock aria-hidden /> {t.custom ? "Creator plan" : "Paid plans"}
                       </Badge>
                     )}
                   </span>
@@ -192,7 +220,8 @@ function TemplateDialog({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string> | null>(null);
   const [projectName, setProjectName] = useState(summary.name);
-  const [brandId, setBrandId] = useState<string>(brands[0]?.id ?? "");
+  const lock = summary.custom?.brand_id ?? null;
+  const [brandId, setBrandId] = useState<string>(lock ?? brands[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; fields: string[] } | null>(null);
 
@@ -241,7 +270,12 @@ function TemplateDialog({
       description={summary.summary}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {!summary.available ? <span className="mr-auto text-sm text-ink-muted">This template comes with paid plans.</span> : !canEdit ? <span className="mr-auto text-sm text-ink-muted">Viewers can browse templates but not use them.</span> : null}
+          {summary.custom && canEdit ? (
+            <Button asChild variant="ghost" className={summary.available ? "mr-auto" : undefined}>
+              <Link href={`/templates/yours/${summary.id}`}><Pencil aria-hidden /> Edit template</Link>
+            </Button>
+          ) : null}
+          {!summary.available ? <span className="mr-auto text-sm text-ink-muted">{summary.custom ? "Your plan keeps this template saved. Custom templates are on the Creator plan and up." : "This template comes with paid plans."}</span> : !canEdit ? <span className="mr-auto text-sm text-ink-muted">Viewers can browse templates but not use them.</span> : null}
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
@@ -260,6 +294,7 @@ function TemplateDialog({
           <p className="text-sm">{t.description}</p>
           {t.note ? <p className="rounded-md border border-line bg-surface-muted px-3 py-2 text-sm">{t.note}</p> : null}
           {summary.trend ? <TrendNote trend={summary.trend} /> : null}
+          {lock ? <p className="rounded-md border border-line bg-surface-muted px-3 py-2 text-sm">Locked to <span className="font-semibold">{summary.custom?.brand_name}</span>: it makes videos for that brand only, in a new project or one of its projects.</p> : null}
           <p className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-ink-muted">
             <span className="inline-flex items-center gap-1"><Clock className="size-3" aria-hidden /> {Math.round(t.duration_seconds)}s</span>
             <span className="inline-flex items-center gap-1"><Music className="size-3" aria-hidden /> {t.music.mood}, {t.music.bpm[0]}–{t.music.bpm[1]} BPM</span>
@@ -315,7 +350,11 @@ function TemplateDialog({
                   <Input value={projectName} onChange={(e) => setProjectName(e.target.value)} maxLength={160} />
                 </Field>
               ) : null}
-              {target === "new" && brands.length ? (
+              {target === "new" && lock ? (
+                <Field label="Brand" hint="This template is locked to one brand.">
+                  <Input value={summary.custom?.brand_name ?? ""} readOnly />
+                </Field>
+              ) : target === "new" && brands.length ? (
                 <Field label="Brand">
                   <Select value={brandId} onValueChange={setBrandId} options={brands.map((b) => ({ value: b.id, label: b.name }))} />
                 </Field>

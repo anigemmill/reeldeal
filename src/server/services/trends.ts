@@ -99,6 +99,7 @@ export async function saveTrendTemplate(ctx: Ctx, raw: z.input<typeof SaveTrendI
   const id = String(i.definition.id ?? "");
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id) || id.length > 60) throw invalid("Give the template an id: lowercase words joined by hyphens, e.g. \"slow-reveal-pan\".");
   if (CATALOGUE.some((t) => t.id === id)) throw invalid(`"${id}" is already a built-in template. Choose another id.`);
+  if (id.startsWith("custom-")) throw invalid(`Ids starting "custom-" are kept for workspaces' own templates. Choose another id.`);
   return asUser(ctx, async (sql) => {
     await staffOnly(sql);
     const [existing] = await sql.query<{ current_version: number; status: string }>("select current_version, status from public.templates where id = $1", [id]);

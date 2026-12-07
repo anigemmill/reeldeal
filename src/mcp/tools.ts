@@ -10,6 +10,7 @@ import { createVideo, getExport, getRenderStatus, listExports, retryRender } fro
 import { getUsage } from "@/server/services/usage";
 import { addCaptions, AddCaptionsInput, beatSyncScenes, BeatSyncInput, CaptionsInput, captionsStatus, CaptionsRequest, getTranscript, requestTranscription, SoundtrackInput } from "@/server/services/audio";
 import { getMyWorkspace } from "@/server/services/workspace";
+import { archiveCustomTemplate, restoreCustomTemplate, SaveAsTemplateInput, saveStoryboardAsTemplate } from "@/server/services/custom-templates";
 import { applyTemplate, ApplyTemplateInput, listTemplates, ListTemplatesInput, templateDetails, TemplateDetailsInput } from "@/server/services/templates";
 
 /*
@@ -378,7 +379,7 @@ export const TOOLS: ToolDef[] = [
     name: "list_templates",
     title: "List templates",
     description:
-      "Reeldeal's ready-made video templates: proven short-video formats for tourism and hospitality (POV arrival, 3 things to do, room reveal, menu reveal, seasonal promo…). Filter by industry (accommodation, activities, food, attractions, events), goal (awareness, bookings, seasonal, engagement), format or a search word. `available` is false for templates the workspace's plan doesn't include. Next: get_template to see what one needs and how well the library covers it.",
+      "Ready-made video templates: the workspace's own (kind \"custom\", listed first; \"custom.brand_name\" set when locked to one brand), Reeldeal's trending formats (kind \"trend\", with the date they leave the gallery), and proven short-video formats for tourism and hospitality (POV arrival, 3 things to do, room reveal, menu reveal, seasonal promo…). Filter by industry (accommodation, activities, food, attractions, events), goal (awareness, bookings, seasonal, engagement), format or a search word. `available` is false for templates the workspace's plan doesn't include. Next: get_template to see what one needs and how well the library covers it.",
     scope: "mcp:read",
     input: ListTemplatesInput,
     output: loose({ templates: z.array(loose({ id: z.string(), name: z.string(), available: z.boolean() })) }),
@@ -406,6 +407,28 @@ export const TOOLS: ToolDef[] = [
     output: loose({ storyboard_id: z.string(), version: z.number(), project_id: z.string(), renderable: z.boolean(), scenes: z.array(z.record(z.string(), z.unknown())), notes: z.array(z.string()) }),
     annotations: WRITE,
     run: (ctx, a) => applyTemplate(ctx, a),
+  }),
+  tool({
+    name: "save_as_template",
+    title: "Save a storyboard as a template",
+    description:
+      "Save one of the project's storyboards (default: the latest) as the workspace's own template, so the same structure can be reused: each scene's footage wanted (from the clip's analysis), timing, text and transitions; the business name in the text becomes a field. Creator plan and up (the plan sets how many; returns a conflict when full: suggest archiving one). lock_to_brand ties it to the project's brand (Business plan and up). No AI and no charge. Next: apply_template with the returned id. Requires editor role.",
+    scope: "mcp:write",
+    input: SaveAsTemplateInput,
+    output: loose({ id: z.string(), name: z.string(), version: z.number(), notes: z.array(z.string()) }),
+    annotations: WRITE,
+    run: (ctx, a) => saveStoryboardAsTemplate(ctx, a),
+  }),
+  tool({
+    name: "archive_template",
+    title: "Archive or restore a custom template",
+    description:
+      "Take one of the workspace's own templates (id from list_templates, starting \"custom-\") out of the gallery, freeing a place in the plan's allowance, or bring it back with restore: true. Projects made from it are not affected. Requires editor role.",
+    scope: "mcp:write",
+    input: z.object({ template_id: z.string().max(60), restore: z.boolean().default(false) }),
+    output: loose({ id: z.string(), status: z.string() }),
+    annotations: WRITE,
+    run: (ctx, a) => (a.restore ? restoreCustomTemplate(ctx, a.template_id) : archiveCustomTemplate(ctx, a.template_id)),
   }),
 
   /* ---------------- E. Video creation and rendering ---------------- */

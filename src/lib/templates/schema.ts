@@ -72,7 +72,8 @@ export const Template = z
     name: z.string().min(1).max(60),
     summary: z.string().min(1).max(120),
     description: z.string().min(1).max(500),
-    kind: z.enum(["evergreen", "trend"]),
+    /** evergreen: Reeldeal's, in code. trend: Reeldeal's, published by staff. custom: a workspace's own. */
+    kind: z.enum(["evergreen", "trend", "custom"]),
     tier: z.enum(TIERS),
     industries: z.array(z.enum(INDUSTRIES)).min(1),
     goals: z.array(z.enum(GOALS)).min(1),

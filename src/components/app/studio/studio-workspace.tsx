@@ -240,6 +240,13 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
               </Button>
             </>
           ) : null}
+          {canEdit && base && !dirty ? (
+            <Button asChild variant="secondary" size="sm">
+              <Link href={`/templates/yours/new?project=${project.id}&storyboard=${base.id}`} title="Reuse this storyboard's structure for future videos">
+                Save as template
+              </Link>
+            </Button>
+          ) : null}
           <Button variant="action" size="sm" className="px-4" disabled={!saved || dirty || Boolean(viewing)} title={dirty ? "Save your changes first" : undefined} onClick={() => setShowRender(true)}>
             Render…
           </Button>

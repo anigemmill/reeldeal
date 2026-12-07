@@ -436,3 +436,18 @@ How it is wired: `docs/app.md`. Decisions:
   Same credits.
 - **Needs owner approval:** migration `20261208000001_trend_templates` (additive), plus
   `20261207000001_music_captions` if not yet applied.
+
+## Custom templates, phase T3 (2026-12-07)
+
+- **A workspace's own templates are stored apart from Reeldeal's** (`org_templates`, migration
+  `20261209000001_custom_templates`), with the same definition format and engine. Their ids
+  (`custom-<uuid>`) can't clash with Reeldeal's slugs; trend ids may not start `custom-`.
+- **Saving from a storyboard needs no AI.** The recipe comes from the footage analysis Reeldeal
+  already has, and the person edits it in a form before saving. The brand name becomes a field so
+  the template doesn't repeat one business's name.
+- **Allowances live in `config/pricing.json`** (`customTemplates`, `brandLockedTemplates`), and the
+  pricing check keeps the comparison table in step. Archived templates don't count.
+- **Brand lock means "always this brand"**, which is what "Custom branded templates" on Agency
+  promises without client workspaces. Business gets it too, as the plan said.
+- **Downgrades never delete.** Templates stay saved and come back on upgrade.
+- **Needs owner approval:** migration `20261209000001_custom_templates` (additive).

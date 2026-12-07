@@ -21,19 +21,62 @@ import { createProject, FORMATS, loadProject, saveStoryboard, validateScenes, ty
 */
 
 type Tier = "basic" | "standard";
-const tierAllows = (plan: Tier, t: Template) => plan === "standard" || t.tier === "basic";
+type OrgPlan = Awaited<ReturnType<typeof orgPlan>>;
 
-async function orgPlan(sql: Sql, orgId: string) {
+export async function orgPlan(sql: Sql, orgId: string) {
   const [org] = await sql.query<{ plan_id: string; name: string }>("select plan_id, name from public.organisations where id = $1", [orgId]);
   const plan = getPlan(org?.plan_id ?? "free");
-  return { tier: (plan?.templateTier ?? "basic") as Tier, planName: plan?.name ?? org?.plan_id ?? "Free", orgName: org?.name ?? null };
+  return {
+    tier: (plan?.templateTier ?? "basic") as Tier,
+    planName: plan?.name ?? org?.plan_id ?? "Free",
+    orgName: org?.name ?? null,
+    /** Active custom templates allowed: 0 = none, null = no limit (config/pricing.json). */
+    customLimit: plan?.customTemplates === undefined ? 0 : plan.customTemplates,
+    brandLock: plan?.brandLockedTemplates ?? false,
+  };
+}
+
+/** Whether the plan lets the workspace use this template. Custom ones follow the custom-template allowance, the rest the tier. */
+function allowed(plan: OrgPlan, t: Template) {
+  if (t.kind === "custom") return plan.customLimit !== 0;
+  return plan.tier === "standard" || t.tier === "basic";
+}
+function refuse(plan: OrgPlan, t: Template) {
+  return t.kind === "custom"
+    ? forbidden(`Custom templates are on the Creator plan and up. Your ${plan.planName} plan keeps "${t.name}" saved, ready for when you upgrade.`)
+    : forbidden(`"${t.name}" is on paid plans. Your ${plan.planName} plan includes the basic templates.`);
 }
 
 export type TrendInfo = { added_at: string; retires_at: string; example_links: string[] };
-export type RegistryTemplate = Template & { trend?: TrendInfo };
+export type CustomInfo = { brand_id: string | null; brand_name: string | null; updated_at: string };
+export type RegistryTemplate = Template & { trend?: TrendInfo; custom?: CustomInfo };
 
-/** Templates anyone can use right now: the evergreen catalogue plus live trend templates (newest first). */
-export async function loadRegistry(sql: Sql): Promise<RegistryTemplate[]> {
+/** Custom template ids in the registry: "custom-<uuid>", so they can never clash with Reeldeal's slugs. */
+export const CUSTOM_PREFIX = "custom-";
+export const customId = (uuid: string) => `${CUSTOM_PREFIX}${uuid}`;
+export const customUuid = (id: string) => (id.startsWith(CUSTOM_PREFIX) && /^[0-9a-f-]{36}$/.test(id.slice(CUSTOM_PREFIX.length)) ? id.slice(CUSTOM_PREFIX.length) : null);
+
+/** A workspace's active custom templates (current versions), newest edit first. */
+export async function loadCustomTemplates(sql: Sql, orgId: string): Promise<RegistryTemplate[]> {
+  const rows = await sql.query<{ id: string; current_version: number; brand_id: string | null; brand_name: string | null; updated_at: string; definition: unknown }>(
+    `select t.id, t.current_version, t.brand_id, b.name as brand_name, t.updated_at, v.definition
+       from public.org_templates t
+       join public.org_template_versions v on v.template_id = t.id and v.version = t.current_version
+       left join public.brand_profiles b on b.id = t.brand_id and b.org_id = t.org_id
+      where t.org_id = $1 and t.status = 'active'
+      order by t.updated_at desc`,
+    [orgId],
+  );
+  const out: RegistryTemplate[] = [];
+  for (const r of rows) {
+    const parsed = Template.safeParse({ ...(r.definition as object), id: customId(r.id), version: r.current_version, kind: "custom", tier: "basic" });
+    if (parsed.success) out.push({ ...parsed.data, custom: { brand_id: r.brand_id, brand_name: r.brand_name, updated_at: new Date(r.updated_at).toISOString() } });
+  }
+  return out;
+}
+
+/** Templates this workspace can see right now: its own, live trend templates (newest first), then the evergreen catalogue. */
+export async function loadRegistry(sql: Sql, orgId: string): Promise<RegistryTemplate[]> {
   const rows = await sql.query<{ id: string; current_version: number; example_links: string[]; trend_added_at: string; retire_after: string; definition: unknown }>(
     `select t.id, t.current_version, t.example_links, t.trend_added_at, t.retire_after, v.definition
        from public.templates t join public.template_versions v on v.template_id = t.id and v.version = t.current_version
@@ -46,16 +89,16 @@ export async function loadRegistry(sql: Sql): Promise<RegistryTemplate[]> {
     const parsed = Template.safeParse({ ...(r.definition as object), id: r.id, version: r.current_version, kind: "trend" });
     if (parsed.success) trends.push({ ...parsed.data, trend: { added_at: new Date(r.trend_added_at).toISOString(), retires_at: new Date(r.retire_after).toISOString(), example_links: r.example_links } });
   }
-  return [...trends, ...CATALOGUE];
+  return [...(await loadCustomTemplates(sql, orgId)), ...trends, ...CATALOGUE];
 }
 
-async function findTemplate(sql: Sql, id: string) {
-  const t = (await loadRegistry(sql)).find((x) => x.id === id);
+async function findTemplate(sql: Sql, orgId: string, id: string) {
+  const t = (await loadRegistry(sql, orgId)).find((x) => x.id === id);
   if (!t) throw notFound("Template");
   return t;
 }
 
-function summary(t: RegistryTemplate, tier: Tier) {
+function summary(t: RegistryTemplate, plan: OrgPlan) {
   return {
     id: t.id,
     version: t.version,
@@ -63,7 +106,7 @@ function summary(t: RegistryTemplate, tier: Tier) {
     summary: t.summary,
     kind: t.kind,
     tier: t.tier,
-    available: tierAllows(tier, t),
+    available: allowed(plan, t),
     industries: t.industries,
     goals: t.goals,
     formats: t.formats,
@@ -71,9 +114,12 @@ function summary(t: RegistryTemplate, tier: Tier) {
     scenes: t.slots.length,
     footage_shots: footageSlots(t),
     trend: t.trend ?? null,
+    custom: t.custom ?? null,
     structure: t.slots.map((s) => ({ seconds: s.seconds, footage: s.want !== null })),
   };
 }
+
+const planInfo = (p: OrgPlan) => ({ name: p.planName, template_tier: p.tier, custom_templates: p.customLimit, brand_locked_templates: p.brandLock });
 
 export const ListTemplatesInput = z.object({
   industry: z.string().max(40).optional(),
@@ -84,7 +130,7 @@ export const ListTemplatesInput = z.object({
 
 export async function listTemplates(ctx: Ctx, raw: z.input<typeof ListTemplatesInput> = {}) {
   const i = parseInput(ListTemplatesInput, raw);
-  const { tier, planName, registry } = await asUser(ctx, async (sql) => ({ ...(await orgPlan(sql, ctx.principal.orgId)), registry: await loadRegistry(sql) }));
+  const { plan, registry } = await asUser(ctx, async (sql) => ({ plan: await orgPlan(sql, ctx.principal.orgId), registry: await loadRegistry(sql, ctx.principal.orgId) }));
   const q = i.query?.toLowerCase();
   const list = registry.filter(
     (t) =>
@@ -93,7 +139,7 @@ export async function listTemplates(ctx: Ctx, raw: z.input<typeof ListTemplatesI
       (!i.format || t.formats.includes(i.format)) &&
       (!q || `${t.name} ${t.summary} ${t.description}`.toLowerCase().includes(q)),
   );
-  return { plan: { name: planName, template_tier: tier }, templates: list.map((t) => summary(t, tier)) };
+  return { plan: planInfo(plan), templates: list.map((t) => summary(t, plan)) };
 }
 
 /* ---- footage --------------------------------------------------------------- */
@@ -162,17 +208,17 @@ export const TemplateDetailsInput = z.object({
 export async function templateDetails(ctx: Ctx, raw: z.input<typeof TemplateDetailsInput>) {
   const i = parseInput(TemplateDetailsInput, raw);
   return asUser(ctx, async (sql) => {
-    const t = await findTemplate(sql, i.template_id);
+    const t = await findTemplate(sql, ctx.principal.orgId, i.template_id);
     const plan = await orgPlan(sql, ctx.principal.orgId);
     const project = i.project_id ? await loadProject(sql, ctx.principal.orgId, i.project_id) : null;
     const format = i.format ?? (project && t.formats.includes(project.formats[0] as never) ? (project.formats[0] as Template["formats"][number]) : t.formats[0]);
     const footage = await loadFootage(sql, ctx.principal.orgId, project?.id ?? null);
     const matches = matchFootage(t.slots, footage, { format });
     return {
-      template: { ...summary(t, plan.tier), description: t.description, note: t.note ?? null, music: t.music, captions: t.captions, cut_grid: t.cut_grid, fields: t.fields, slots: t.slots },
-      plan: { name: plan.planName, template_tier: plan.tier },
+      template: { ...summary(t, plan), description: t.description, note: t.note ?? null, music: t.music, captions: t.captions, cut_grid: t.cut_grid, fields: t.fields, slots: t.slots },
+      plan: planInfo(plan),
       format,
-      prefill: await prefill(sql, ctx.principal.orgId, t, project?.brand_id ?? null, plan.orgName),
+      prefill: await prefill(sql, ctx.principal.orgId, t, t.custom?.brand_id ?? project?.brand_id ?? null, plan.orgName),
       library: { clips: footage.length, ...counts(matches), slots: slotReport(t, matches) },
     };
   });
@@ -215,16 +261,21 @@ export async function applyTemplate(ctx: Ctx, raw: z.input<typeof ApplyTemplateI
   requireScope(ctx.principal, "mcp:write");
   requireRole(ctx.principal, "editor");
   const i = parseInput(ApplyTemplateInput, raw);
-  const t = await asUser(ctx, (sql) => findTemplate(sql, i.template_id));
+  const t = await asUser(ctx, (sql) => findTemplate(sql, ctx.principal.orgId, i.template_id));
   if (i.project_id && (i.project_name || i.brand_id)) throw invalid("Give either project_id (an existing project) or project_name and brand_id (a new one), not both.");
+  // A brand-locked template always makes videos for its brand.
+  const lock = t.custom?.brand_id ?? null;
+  if (lock && i.brand_id && i.brand_id !== lock) throw invalid(`"${t.name}" is locked to ${t.custom?.brand_name ?? "another brand"}.`);
+  const brandId = lock ?? i.brand_id;
   const format = i.format ?? t.formats[0];
   if (!t.formats.includes(format)) throw invalid(`"${t.name}" is made for ${t.formats.join(", ")}.`);
 
   const pre = await asUser(ctx, async (sql) => {
     const plan = await orgPlan(sql, ctx.principal.orgId);
-    if (!tierAllows(plan.tier, t)) throw forbidden(`"${t.name}" is on paid plans. Your ${plan.planName} plan includes the basic templates.`);
+    if (!allowed(plan, t)) throw refuse(plan, t);
     const project = i.project_id ? await loadProject(sql, ctx.principal.orgId, i.project_id) : null;
-    const defaults = await prefill(sql, ctx.principal.orgId, t, project?.brand_id ?? i.brand_id ?? null, plan.orgName);
+    if (project && lock && project.brand_id !== lock) throw invalid(`"${t.name}" is locked to ${t.custom?.brand_name ?? "another brand"}, and this project is for ${project.brand_id ? "a different brand" : "no brand"}. Use it in a new project, or in one of that brand's projects.`);
+    const defaults = await prefill(sql, ctx.principal.orgId, t, project?.brand_id ?? brandId ?? null, plan.orgName);
     return { project, defaults };
   });
   // The customer's values win; an explicit empty string clears a default.
@@ -237,7 +288,7 @@ export async function applyTemplate(ctx: Ctx, raw: z.input<typeof ApplyTemplateI
     (
       await createProject(ctx, {
         name: i.project_name ?? t.name,
-        brand_id: i.brand_id,
+        brand_id: brandId,
         formats: [format],
         duration_seconds: Math.max(5, Math.round(totalSeconds(t))),
         description: `Made from the "${t.name}" template.`,
@@ -312,8 +363,8 @@ export async function applyTemplate(ctx: Ctx, raw: z.input<typeof ApplyTemplateI
 
 /** The recipe in words, for the AI storyboard writer (creative.ts). */
 export async function templateRecipe(ctx: Ctx, templateId: string, rawValues: Record<string, string> = {}) {
-  const { t, plan } = await asUser(ctx, async (sql) => ({ t: await findTemplate(sql, templateId), plan: await orgPlan(sql, ctx.principal.orgId) }));
-  if (!tierAllows(plan.tier, t)) throw forbidden(`"${t.name}" is on paid plans. Your ${plan.planName} plan includes the basic templates.`);
+  const { t, plan } = await asUser(ctx, async (sql) => ({ t: await findTemplate(sql, ctx.principal.orgId, templateId), plan: await orgPlan(sql, ctx.principal.orgId) }));
+  if (!allowed(plan, t)) throw refuse(plan, t);
   const values = cleanValues(t, rawValues);
   const lines = t.slots.map((s, k) => {
     const text = placeholdersFilled(s.text, values) ? slotText(s, values) : s.text;

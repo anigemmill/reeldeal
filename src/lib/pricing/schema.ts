@@ -27,6 +27,10 @@ const planSchema = z.strictObject({
   users: count.optional(),
   /** Which built-in templates the plan can use: "basic" only, or "standard" (basic and standard). */
   templateTier: z.enum(["basic", "standard"]).optional(),
+  /** Active custom templates the workspace may keep: 0 = none, null = no limit. */
+  customTemplates: count.nullable().optional(),
+  /** Custom templates can be locked to one brand profile ("Custom branded templates"). */
+  brandLockedTemplates: z.boolean().optional(),
   features: z.array(z.string().min(1)).min(1),
 });
 
@@ -102,6 +106,7 @@ export const pricingSchema = z
         for (const key of ["storageGB", "analysisMinutes", "brandProfiles", "users"] as const) {
           if (p[key] === undefined) issue(["plans", i, key], `${p.id}: ${key} is required for a priced plan`);
         }
+        if (p.customTemplates === undefined) issue(["plans", i, "customTemplates"], `${p.id}: customTemplates is required for a priced plan (null = no limit)`);
         if (p.videoCredits.amount === null) {
           issue(["plans", i, "videoCredits", "amount"], `${p.id}: a priced plan needs a credit amount`);
         }
@@ -115,6 +120,14 @@ export const pricingSchema = z
     cfg.comparison.rows.forEach((row, i) => {
       if (row.length !== width) {
         issue(["comparison", "rows", i], `"${row[0]}" has ${row.length} cells, expected ${width} (label + one per column)`);
+      }
+      // The table must say what the app enforces.
+      if (row[0] === "Custom templates") {
+        cfg.comparison.columns.forEach((col, k) => {
+          const limit = cfg.plans.find((p) => p.id === col)?.customTemplates;
+          const expected = limit === 0 ? "No" : limit === null ? "Yes" : limit === undefined ? row[k + 1] : String(limit);
+          if (row[k + 1] !== expected) issue(["comparison", "rows", i, k + 1], `Custom templates for ${col} says "${row[k + 1]}" but customTemplates allows ${expected}`);
+        });
       }
     });
 

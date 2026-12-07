@@ -2,7 +2,8 @@
 
 Status: **T1 built** (7 Dec 2026): the engine, 20 evergreen templates, the gallery and MCP tools
 (see "Built in T1" below). **T2 tooling built** (7 Dec 2026, see "Built in T2"); no trend is
-published yet, because that needs a curator. T3–T4 are still plans. Asked for by the owner: "templates ready to use based off
+published yet, because that needs a curator. **T3 custom templates built** (7 Dec 2026, see
+"Built in T3"). T4 is still a plan. Asked for by the owner: "templates ready to use based off
 trending social media videos as well as just general trends". Background: `docs/competitors/templify.md`
 (Templify's main pull is 1,000+ templates). Pricing already sells templates (Free "Basic", Starter
 "Standard", Creator 5 custom, Business and up unlimited custom), so this also closes a
@@ -158,13 +159,54 @@ the gallery reads the new `templates` table. Then make the curator staff:
 - **Not built:** the first drop itself. Trends need a person who watches the platforms
   (owner item 1); nothing is invented to fill the gallery.
 
+## Built in T3
+
+**Before it goes live:** apply migration `20261209000001_custom_templates` (owner approval;
+additive: two new tables, nothing existing changes), after `20261208000001`. Rollback:
+`supabase/rollback/20261209000001_custom_templates.down.sql`. Deploy the code after the migration:
+the gallery reads the new tables.
+
+- **Save as template:** Studio's header has "Save as template" for the version on screen
+  (`/templates/yours/new`). Reeldeal drafts the recipe from the storyboard, with no AI:
+  - each footage scene's "footage wanted" comes from the clip's analysis at that point (or the
+    scene's description), with keywords from its tags;
+  - text, timing and transitions are copied;
+  - "Needs footage" scenes stay footage scenes;
+  - the brand's name in the text becomes a Business name field, filled in for whichever brand
+    uses the template next;
+  - music becomes a mood and tempo range (never the track itself);
+  - caption style and position are copied.
+  The person checks and edits it in a form (not JSON) before saving.
+- **Fields:** any `{word}` typed in a scene's text becomes a field to fill in. The fields list
+  follows the text. Optional fields ask for fallback text.
+- **Your templates** (`/templates/yours`): list, edit (adds a version), archive, restore. They show
+  first in the gallery with a "Yours" label and a "Yours" filter. Only that workspace sees them.
+- **Allowance** (`customTemplates` in `config/pricing.json`, enforced by the app under a lock):
+  Free and Starter none, Creator 5, Business and up unlimited. It counts active templates;
+  archiving frees a place. The pricing check makes sure the comparison table says the same.
+- **Brand lock** (`brandLockedTemplates`: Business, Agency, Enterprise): a template can be locked
+  to one brand profile. It then always makes videos for that brand: it fills in the brand's name,
+  new projects get that brand, and it refuses another brand's project. Deleting the brand unlocks
+  the template.
+- **Downgrades:** templates stay saved. On a plan without custom templates they show as "Creator
+  plan" and can't be used or edited until the workspace upgrades. Over the allowance after a
+  downgrade, they all keep working, but no more can be added or restored.
+- **Roles:** editors and up save, edit, archive and restore; viewers can browse them. Nothing is
+  deleted (RLS has no delete).
+- **MCP:** `save_as_template` (one step, optional `lock_to_brand`), `archive_template` (with
+  `restore`). `list_templates`, `get_template` and `apply_template` include custom templates.
+- **Not built:**
+  - recording which template a storyboard came from;
+  - sharing templates between an agency's client workspaces. "Client workspaces" isn't built
+    yet; today one Agency workspace holds many brands, and brand lock covers that.
+
 ## Phases
 
 1. **T1 engine + evergreen set (built).** Template schema, apply-to-project with footage matching, MCP tools,
    about 20 evergreen tourism and hospitality templates, gallery. No trend data needed.
 2. **T2 trend drops (tooling built, no drop yet).** Admin tool, AI drafting helper, Trending label and auto-retire, "export
    without music" option, the first curated drop.
-3. **T3 custom templates.** Save storyboard as template, brand-locked templates for agencies
+3. **T3 custom templates (built).** Save storyboard as template, brand-locked templates for agencies
    (Business and Agency plans), plan allowances enforced.
 4. **T4 (optional).** Trend-data vendor, region filters (NZ/AU first), "what's working" from
    customers' own published results, if a posting integration exists.

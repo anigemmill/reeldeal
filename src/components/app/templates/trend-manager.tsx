@@ -212,7 +212,7 @@ export function TrendManager({ initial, weeksDefault, starters, aiAvailable }: {
 }
 
 /** How the template reads with its example values filled in. */
-function Preview({ template }: { template: Template }) {
+export function Preview({ template }: { template: Template }) {
   const values = cleanValues(template, Object.fromEntries(template.fields.map((f) => [f.key, f.default ?? f.example])));
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
