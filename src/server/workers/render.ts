@@ -140,7 +140,7 @@ async function assemble(p: Platform, segs: { path: string; length: number; disso
 export async function runRender(p: Platform, job: JobRow, workDir: string, opts: RenderOptions = {}) {
   const sys = <T>(fn: (sql: Sql) => Promise<T>) => p.db.system(fn);
   try {
-    const input = job.input as { project_id: string; storyboard_id: string; formats: string[]; credits: number };
+    const input = job.input as { project_id: string; storyboard_id: string; formats: string[]; credits: number; without_music?: boolean };
     const [sb] = await sys((sql) =>
       sql.query<{ id: string; scenes: Scene[]; colours: unknown; project_name: string; soundtrack: Soundtrack | null; captions: Captions | null }>(
         `select s.id, s.scenes, s.soundtrack, s.captions, b.colours, p.name as project_name from public.storyboards s
@@ -169,7 +169,7 @@ export async function runRender(p: Platform, job: JobRow, workDir: string, opts:
 
     // Music bed (one download), and captions placed on the finished timeline.
     let music: { path: string; soundtrack: Soundtrack } | null = null;
-    if (sb.soundtrack) {
+    if (sb.soundtrack && !input.without_music) {
       const [m] = await sys((sql) => sql.query<{ storage_key: string; title: string }>("select storage_key, title from public.media_assets where id = $1 and org_id = $2 and kind = 'audio' and status = 'ready'", [sb.soundtrack!.asset_id, job.org_id]));
       if (!m) throw Object.assign(new Error(`The music "${sb.soundtrack.title}" is no longer in your library. Choose other music in Studio, then render again.`), { retryable: false });
       const local = join(workDir, "music");

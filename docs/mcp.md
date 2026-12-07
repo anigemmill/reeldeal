@@ -179,6 +179,9 @@ Rendering spends video credits, so `create_video` works in two steps:
    15 minutes). Nothing is held or charged.
 2. Show the cost to the user. Only after they agree, call again with `confirm: true` and the `quote_token`.
 
+`without_music: true` renders without the storyboard's music (to post with a platform's own sound). It is part
+of the quote: confirm with the same value you quoted with.
+
 The quote token is signed by the server and bound to the organisation, user, project, storyboard version,
 formats and cost. A changed storyboard, a different user or an expired quote is refused. Confirming the same
 quote twice returns the same job. Credits are **held** when the render starts, **charged** only when it
@@ -196,7 +199,7 @@ Analysis (`analyse_media`) uses the plan's analysis allowance, counted in second
 | C. Media | `search_media`, `get_media_details`, `create_media_upload`, `complete_media_upload`, `analyse_media`, `get_media_analysis` |
 | D. Projects and creative | `list_projects`, `get_project`, `create_project`, `create_video_brief`\*, `generate_video_concepts`\*, `generate_storyboard`\*, `submit_storyboard` (with optional `soundtrack` and `captions`), `beat_sync_storyboard` |
 | D2. Captions | `get_captions_status`, `request_captions`\* (speech-to-text, needs transcription consent), `add_captions`, `get_transcript` |
-| D3. Templates | `list_templates`, `get_template` (fields, scenes and library coverage), `apply_template` (fills from the library and saves a storyboard; no AI, not charged). `generate_storyboard` also takes `template_id` and `template_values` |
+| D3. Templates | `list_templates` (live trend templates first, with their dates), `get_template` (fields, scenes and library coverage), `apply_template` (fills from the library and saves a storyboard; no AI, not charged). `generate_storyboard` also takes `template_id` and `template_values` |
 | E. Render and export | `create_video`, `get_render_status`, `list_exports`, `get_export`, `retry_render` |
 
 \* Listed only when an AI provider is configured.

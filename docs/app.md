@@ -51,12 +51,14 @@ the same platform services as the MCP server.
 | Projects, Exports | Real lists; signed downloads; failed renders shown as not charged |
 | Music | Upload MP3/WAV/AAC/M4A to the library; analysed for tempo, beats and a waveform (FFmpeg + our own beat tracker, nothing sent to AI, not charged). Studio Audio tab: choose a track (with a rights confirmation), start point, volume, clip sound (dip, keep, music only); previewed in step with the scenes; mixed into renders |
 | Beat sync | "Sync cuts to the beat" in the Audio tab moves each cut onto a beat (every beat, 2 beats, a bar, or auto) without cutting text short or running out of footage. Changes the draft only |
-| Templates | 20 evergreen templates (POV arrival, 3 things to do, room and menu reveals, seasonal promo…). Gallery with filters; each shows its scenes, how well the library covers them, and the text fields. "Use template" fills it from the workspace's own analysed footage (no AI, not charged), saves a storyboard version and opens Studio. Free gets the 6 basic ones. Details: `docs/templates-plan.md` |
+| Templates | 20 evergreen templates (POV arrival, 3 things to do, room and menu reveals, seasonal promo…). Gallery with filters; each shows its scenes, how well the library covers them, and the text fields. "Use template" fills it from the workspace's own analysed footage (no AI, not charged), saves a storyboard version and opens Studio. Free gets the 6 basic ones. Trend templates (published by Reeldeal staff, needs migration `20261208000001`) show first with a Trending label and drop out on their date. Details: `docs/templates-plan.md` |
+| Trends (staff only) | `/templates/trends`: draft trend templates (by hand or with the AI helper), preview, publish for 1–12 weeks, renew, retire. Staff are added with `npm run staff` |
+| Export without music | "Leave the music out" in the render quote, for posting with a platform's own sound. Same credits; the export is labelled |
 | Captions | Captions tab: speech-to-text of the storyboard's clips (OpenAI, only with the workspace's transcription consent), short cues per clip, editable line by line, three styles, lower or middle; shown in the preview and burnt into renders |
 
 Shown but disabled, with the reason on screen: undo/redo, split/trim inside clips,
-voice-over, colour, review links. Custom templates and trend templates are not built yet
-(`docs/templates-plan.md`, T2 and T3). There is no licensed stock music library yet (the
+voice-over, colour, review links. Custom templates are not built yet
+(`docs/templates-plan.md`, T3). No trend template has been published yet (it needs a curator). There is no licensed stock music library yet (the
 licensing partner is an open decision), so music comes from the customer's own files.
 Details: `docs/audio-captions.md`.
 

@@ -417,3 +417,22 @@ How it is wired: `docs/app.md`. Decisions:
   "Basic templates" and "Standard templates" on the pricing page).
 - **Cards show the template's structure, not sample video**, until Reeldeal has sample footage it
   owns or licenses.
+
+## Trend drops, phase T2 (2026-12-07)
+
+- **Trend templates live in the database**, unlike the built-in ones, so a drop goes live without a
+  release (migration `20261208000001_trend_templates`). Same definition format as the built-in templates.
+- **Reeldeal staff are a separate list** (`platform_staff`), not a workspace role: workspace owners
+  must not be able to publish to every customer. It is edited only from the command line
+  (`npm run staff`), never from the app.
+- **Trends retire themselves**: 6 weeks by default (1–12), enforced in RLS, so an expired trend can't be
+  listed or applied even if a screen is stale. Versions are immutable; nothing is deleted.
+- **No invented trends.** The tooling is built but nothing is published: a trend needs someone watching
+  the platforms (owner decision: who, and how often). The AI helper only drafts from the curator's own
+  description and saves nothing.
+- **Never copy creators:** templates describe a format; example links open the original post on its
+  platform and nothing is embedded, downloaded or re-hosted.
+- **Export without music** is part of the signed quote, so the confirmed render matches what was quoted.
+  Same credits.
+- **Needs owner approval:** migration `20261208000001_trend_templates` (additive), plus
+  `20261207000001_music_captions` if not yet applied.

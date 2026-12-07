@@ -6,9 +6,9 @@
   - storyboards.soundtrack: the music bed of a storyboard version (an audio asset from the
     workspace's own library, with a rights confirmation, start point, volume and how clip sound
     is treated). Versions stay immutable, so every version keeps its own music.
-  - storyboards.captions: caption settings of a version (on/off, style). The caption text and
-    timing live inside each scene (scenes jsonb), in the source clip's own time, so trimming,
-    re-ordering and beat sync keep them in step without rewriting them.
+  - storyboards.captions: captions of a version: on/off, style, position, and the cues per clip
+    (text and timing in the source clip's own time, so trimming, re-ordering and beat sync keep
+    them in step without rewriting them).
   - media_transcripts: speech-to-text of a clip, made by the worker. Written only by trusted
     server code; members read their own workspace's.
   - organisations.ai_transcription_consent: separate from AI media analysis consent, because

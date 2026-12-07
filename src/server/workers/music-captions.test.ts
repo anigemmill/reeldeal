@@ -9,7 +9,7 @@ import type { Ctx } from "../context";
 import { addCaptions, beatSyncScenes, captionsStatus, requestTranscription } from "../services/audio";
 import { getMediaAnalysis, requestAnalysis } from "../services/media";
 import { getStoryboard, restoreStoryboard, submitStoryboard } from "../services/projects";
-import { createVideo } from "../services/render";
+import { createVideo, listExports } from "../services/render";
 import { mediaKey } from "../storage/types";
 import { createTestPlatform } from "../testing";
 import { probe } from "./ffmpeg";
@@ -39,10 +39,15 @@ async function upload(kind: "video" | "audio", file: string, mime: string, ext: 
   return id;
 }
 
-async function render(storyboardId: string) {
-  const q = await createVideo(aroha, { project_id: t.demo.ids.projectA, storyboard_id: storyboardId });
+async function render(storyboardId: string, withoutMusic = false) {
+  const q = await createVideo(aroha, { project_id: t.demo.ids.projectA, storyboard_id: storyboardId, without_music: withoutMusic });
   if (q.status !== "confirmation_required") throw new Error("quote expected");
-  await createVideo(aroha, { project_id: t.demo.ids.projectA, storyboard_id: storyboardId, confirm: true, quote_token: q.quote.quote_token });
+  if (withoutMusic) {
+    expect(q.quote.music).toBe("left out");
+    // The quote covers exactly this choice.
+    await expect(createVideo(aroha, { project_id: t.demo.ids.projectA, storyboard_id: storyboardId, confirm: true, quote_token: q.quote.quote_token, without_music: false })).rejects.toThrow(/different video/);
+  }
+  await createVideo(aroha, { project_id: t.demo.ids.projectA, storyboard_id: storyboardId, confirm: true, quote_token: q.quote.quote_token, without_music: withoutMusic });
   const job = await createWorker(t.p).runOnce();
   expect(job?.status, JSON.stringify(job?.error)).toBe("succeeded");
   const exportId = (job!.result as { exports: { export_id: string }[] }).exports[0]!.export_id;
@@ -138,6 +143,12 @@ describe("music beds", () => {
     expect(meta.duration_seconds).toBeLessThan(6.15);
     // The text card used to be silent; now the music plays there (before the fade-out).
     expect(vol(out, 3.2, 4.4)).toBeGreaterThan(-40);
+
+    // Same storyboard, music left out (to add a platform sound when posting): the card is silent again.
+    const bare = await render(sb.storyboard_id, true);
+    expect(vol(bare, 3.2, 4.4)).toBeLessThan(-60);
+    const exports = await listExports(aroha, { project_id: t.demo.ids.projectA });
+    expect(exports.exports.map((e) => e.without_music)).toEqual([true, false]);
   }, 240_000);
 });
 

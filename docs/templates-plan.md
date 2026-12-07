@@ -1,7 +1,8 @@
 # Plan: ready-to-use templates, including trend-based ones
 
 Status: **T1 built** (7 Dec 2026): the engine, 20 evergreen templates, the gallery and MCP tools
-(see "Built in T1" below). T2–T4 are still plans. Asked for by the owner: "templates ready to use based off
+(see "Built in T1" below). **T2 tooling built** (7 Dec 2026, see "Built in T2"); no trend is
+published yet, because that needs a curator. T3–T4 are still plans. Asked for by the owner: "templates ready to use based off
 trending social media videos as well as just general trends". Background: `docs/competitors/templify.md`
 (Templify's main pull is 1,000+ templates). Pricing already sells templates (Free "Basic", Starter
 "Standard", Creator 5 custom, Business and up unlimited custom), so this also closes a
@@ -122,11 +123,46 @@ The second needs a small render option: skip the music mix and say so on the exp
   when it's useful for "what's working").
 - **No design file** for the gallery: built from the app's existing patterns. Worth a design pass.
 
+## Built in T2
+
+**Before it goes live:** apply migration `20261208000001_trend_templates` (owner approval; additive:
+three new tables and one function, nothing existing changes). Rollback:
+`supabase/rollback/20261208000001_trend_templates.down.sql`. Deploy the code after the migration:
+the gallery reads the new `templates` table. Then make the curator staff:
+`npm run staff -- --add <email>` (also `--list`, `--remove`).
+
+- **Where trend templates live:** in the database, so a drop goes live without a release.
+  `templates` (status, dates, example links) and `template_versions` (immutable definitions, same
+  format as the built-in ones). Saving a live template adds a version and puts it live at once.
+- **Staff:** `platform_staff`, a list no app role can read or change; only the `staff` script (owner
+  connection) edits it. `private.is_staff()` drives the RLS: staff read and write everything,
+  everyone else reads only published templates that haven't passed their date. No one can delete
+  a template or change a saved version.
+- **Trending and auto-retire:** publishing sets `retire_after` (6 weeks by default, 1–12). Past it,
+  the template disappears from every gallery and from `apply_template` by itself; staff can
+  renew it (keeps the first "added" date) or retire it now. Projects already made from it keep
+  their storyboards.
+- **Gallery:** trend templates come first, with a "Trending · date" label, a "Trending now" filter,
+  and in the details their dates, music advice and up to 5 example links (open on the platform;
+  nothing embedded or downloaded). Trend templates are standard tier (paid plans).
+- **Staff page** `/templates/trends` (404 for everyone else; "Manage trends" in the gallery for
+  staff): list with Live / Draft / Expired / Retired, publish, extend, renew, retire; a JSON
+  editor checked live against the template format, with a preview of the scenes; start from a
+  built-in template.
+- **AI drafting helper:** the curator describes the format in their own words; the AI returns a
+  draft definition (checked against the format, with any problems listed) that the curator edits.
+  It saves nothing, and is told not to copy any creator's caption, voice-over, name or sound.
+- **Export without music:** "Leave the music out" in the render quote (and `without_music` on
+  `create_video`), for posting with a platform's trending sound. The quote records the choice;
+  exports show "Without music".
+- **Not built:** the first drop itself. Trends need a person who watches the platforms
+  (owner item 1); nothing is invented to fill the gallery.
+
 ## Phases
 
 1. **T1 engine + evergreen set (built).** Template schema, apply-to-project with footage matching, MCP tools,
    about 20 evergreen tourism and hospitality templates, gallery. No trend data needed.
-2. **T2 trend drops.** Admin tool, AI drafting helper, Trending label and auto-retire, "export
+2. **T2 trend drops (tooling built, no drop yet).** Admin tool, AI drafting helper, Trending label and auto-retire, "export
    without music" option, the first curated drop.
 3. **T3 custom templates.** Save storyboard as template, brand-locked templates for agencies
    (Business and Agency plans), plan allowances enforced.

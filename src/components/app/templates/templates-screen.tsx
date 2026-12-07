@@ -1,6 +1,7 @@
 "use client";
 
-import { Clock, Film, LayoutTemplate, Lock, Music, Search, Type } from "lucide-react";
+import { Clock, ExternalLink, Film, LayoutTemplate, Lock, Music, Search, TrendingUp, Type } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { makeFromTemplate, templatePreview } from "@/app/(app)/_actions/templates";
@@ -12,45 +13,59 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
-import { getTemplate } from "@/lib/templates/catalogue";
-import { GOAL_LABELS, GOALS, INDUSTRIES, INDUSTRY_LABELS, type Template } from "@/lib/templates/schema";
+import { GOAL_LABELS, GOALS, INDUSTRIES, INDUSTRY_LABELS } from "@/lib/templates/schema";
 import { cn } from "@/lib/utils";
 
 /*
-  Templates gallery (docs/templates-plan.md, T1). No design file exists yet: built from the
+  Templates gallery (docs/templates-plan.md). No design file exists yet: built from the
   app's existing patterns and tokens. Cards show the template's structure (scenes drawn to
   length) rather than a sample video, because there is no licensed sample footage yet.
+  Trend templates (published by Reeldeal staff) come first, labelled with the date added.
 */
 
 type Format = "9:16" | "1:1" | "16:9" | "4:5";
 type Summary = {
   id: string; name: string; summary: string; tier: string; available: boolean; industries: string[]; goals: string[]; formats: Format[];
   duration_seconds: number; scenes: number; footage_shots: number;
+  trend: { added_at: string; retires_at: string; example_links: string[] } | null;
+  structure: { seconds: number; footage: boolean }[];
 };
+
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-NZ", { day: "numeric", month: "short" });
 type Preview = Extract<Awaited<ReturnType<typeof templatePreview>>, { ok: true }>["data"];
 
 export function TemplatesScreen({
-  templates, plan, projects, brands, canEdit,
+  templates, plan, projects, brands, canEdit, staff = false,
 }: {
   templates: Summary[];
   plan: { name: string; template_tier: string };
   projects: { id: string; name: string }[];
   brands: { id: string; name: string }[];
   canEdit: boolean;
+  staff?: boolean;
 }) {
+  const [trendingOnly, setTrendingOnly] = useState(false);
   const [industry, setIndustry] = useState<string | null>(null);
   const [goal, setGoal] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return templates.filter((t) => (!industry || t.industries.includes(industry)) && (!goal || t.goals.includes(goal)) && (!q || `${t.name} ${t.summary}`.toLowerCase().includes(q)));
-  }, [templates, industry, goal, query]);
+    return templates.filter((t) => (!trendingOnly || t.trend) && (!industry || t.industries.includes(industry)) && (!goal || t.goals.includes(goal)) && (!q || `${t.name} ${t.summary}`.toLowerCase().includes(q)));
+  }, [templates, industry, goal, query, trendingOnly]);
+  const trends = templates.filter((t) => t.trend).length;
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
       <header className="flex flex-col gap-2">
-        <h1 className="font-display text-[32px] font-semibold tracking-[-0.03em]">Templates</h1>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1 className="font-display text-[32px] font-semibold tracking-[-0.03em]">Templates</h1>
+          {staff ? (
+            <Button asChild variant="secondary">
+              <Link href="/templates/trends">Manage trends</Link>
+            </Button>
+          ) : null}
+        </div>
         <p className="max-w-2xl text-ink-muted">
           Proven short-video formats. Pick one and Reeldeal fills it with your own analysed footage, ready to edit in Studio. Nothing is charged until you render.
         </p>
@@ -64,6 +79,17 @@ export function TemplatesScreen({
         </div>
         <FilterRow label="Industry" value={industry} onChange={setIndustry} options={INDUSTRIES.map((k) => ({ value: k, label: INDUSTRY_LABELS[k] }))} />
         <FilterRow label="Goal" value={goal} onChange={setGoal} options={GOALS.map((k) => ({ value: k, label: GOAL_LABELS[k] }))} />
+        {trends ? (
+          <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-2">
+            <span className="w-16 text-sm text-ink-muted">Show</span>
+            <PillToggle size="sm" pressed={!trendingOnly} onClick={() => setTrendingOnly(false)}>
+              All
+            </PillToggle>
+            <PillToggle size="sm" pressed={trendingOnly} onClick={() => setTrendingOnly(true)}>
+              <TrendingUp aria-hidden /> Trending now ({trends})
+            </PillToggle>
+          </div>
+        ) : null}
       </section>
 
       <p className="sr-only" aria-live="polite">{shown.length} templates</p>
@@ -72,14 +98,21 @@ export function TemplatesScreen({
           {shown.map((t) => (
             <li key={t.id}>
               <button type="button" onClick={() => setOpen(t.id)} className="group flex h-full w-full flex-col gap-3 rounded-xl border border-line bg-surface p-4 text-left hover:border-line-strong">
-                <Structure template={getTemplate(t.id)} />
+                <Structure slots={t.structure} />
                 <span className="flex items-start justify-between gap-2">
                   <span className="font-display text-lg leading-tight font-semibold group-hover:underline">{t.name}</span>
-                  {t.available ? null : (
-                    <Badge tone="outline" size="sm">
-                      <Lock aria-hidden /> Paid plans
-                    </Badge>
-                  )}
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    {t.trend ? (
+                      <Badge tone="primary" size="sm">
+                        <TrendingUp aria-hidden /> Trending · {day(t.trend.added_at)}
+                      </Badge>
+                    ) : null}
+                    {t.available ? null : (
+                      <Badge tone="outline" size="sm">
+                        <Lock aria-hidden /> Paid plans
+                      </Badge>
+                    )}
+                  </span>
                 </span>
                 <span className="text-sm text-ink-muted">{t.summary}</span>
                 <span className="mt-auto flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-ink-muted">
@@ -126,18 +159,17 @@ function FilterRow({ label, value, onChange, options }: { label: string; value: 
 }
 
 /** The template's scenes drawn to length: footage shots in blue, text cards plain. */
-function Structure({ template }: { template?: Template }) {
-  if (!template) return null;
-  const total = template.slots.reduce((a, s) => a + s.seconds, 0);
+export function Structure({ slots }: { slots: { seconds: number; footage: boolean }[] }) {
+  const total = slots.reduce((a, s) => a + s.seconds, 0) || 1;
   return (
     <span className="flex h-16 w-full items-stretch gap-0.5 overflow-hidden rounded-md bg-surface-muted p-1" aria-hidden>
-      {template.slots.map((s, i) => (
+      {slots.map((s, i) => (
         <span
           key={i}
           style={{ flexGrow: s.seconds / total }}
-          className={cn("flex min-w-0 basis-0 items-end rounded-[4px] px-1 pb-1", s.want ? "bg-primary/80 text-primary-foreground" : "border border-line-strong bg-surface text-ink-muted")}
+          className={cn("flex min-w-0 basis-0 items-end rounded-[4px] px-1 pb-1", s.footage ? "bg-primary/80 text-primary-foreground" : "border border-line-strong bg-surface text-ink-muted")}
         >
-          {s.want ? <Film className="size-3 shrink-0 opacity-80" /> : <Type className="size-3 shrink-0" />}
+          {s.footage ? <Film className="size-3 shrink-0 opacity-80" /> : <Type className="size-3 shrink-0" />}
         </span>
       ))}
     </span>
@@ -227,6 +259,7 @@ function TemplateDialog({
         <div className="flex flex-col gap-6">
           <p className="text-sm">{t.description}</p>
           {t.note ? <p className="rounded-md border border-line bg-surface-muted px-3 py-2 text-sm">{t.note}</p> : null}
+          {summary.trend ? <TrendNote trend={summary.trend} /> : null}
           <p className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-ink-muted">
             <span className="inline-flex items-center gap-1"><Clock className="size-3" aria-hidden /> {Math.round(t.duration_seconds)}s</span>
             <span className="inline-flex items-center gap-1"><Music className="size-3" aria-hidden /> {t.music.mood}, {t.music.bpm[0]}–{t.music.bpm[1]} BPM</span>
@@ -298,6 +331,31 @@ function TemplateDialog({
         </div>
       )}
     </Modal>
+  );
+}
+
+function TrendNote({ trend }: { trend: NonNullable<Summary["trend"]> }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-line bg-surface-muted px-3 py-2.5 text-sm">
+      <p>
+        <span className="font-semibold">Trending format</span>, added {day(trend.added_at)}. In the gallery until {day(trend.retires_at)}; videos you make from it stay yours.
+      </p>
+      <p className="text-ink-muted">
+        Trending sounds usually can&apos;t be used in business videos made outside the app. When you render, tick “Leave the music out”, then add a sound the platform allows for your account when you post.
+      </p>
+      {trend.example_links.length ? (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {trend.example_links.map((href, i) => (
+            <li key={href}>
+              <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-link underline-offset-4 hover:underline">
+                Example {i + 1} <ExternalLink className="size-3" aria-hidden />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 

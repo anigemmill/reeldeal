@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { readSeconds } from "@/lib/audio/beat-sync";
 import { getPlan } from "@/lib/pricing";
-import { CATALOGUE, getTemplate } from "@/lib/templates/catalogue";
-import { cleanValues, footageSlots, missingFields, slotText, totalSeconds, type FieldValues, type Template } from "@/lib/templates/schema";
+import { CATALOGUE } from "@/lib/templates/catalogue";
+import { cleanValues, footageSlots, missingFields, slotText, Template, totalSeconds, type FieldValues } from "@/lib/templates/schema";
 import { asUser, num, type Ctx } from "../context";
 import { requireRole, requireScope } from "../auth/principal";
 import type { Sql } from "../db/types";
@@ -12,10 +12,12 @@ import { beatSyncScenes, latestAudioSettings } from "./audio";
 import { createProject, FORMATS, loadProject, saveStoryboard, validateScenes, type Scene } from "./projects";
 
 /*
-  Templates (docs/templates-plan.md, phase T1): Reeldeal's own evergreen recipes, kept in
-  code (src/lib/templates/catalogue.ts), applied to a project as a new storyboard version
-  filled from the organisation's own analysed footage. No AI call and no charge; the
-  storyboard is then edited in Studio like any other.
+  Templates (docs/templates-plan.md): recipes applied to a project as a new storyboard
+  version, filled from the organisation's own analysed footage. No AI call and no charge;
+  the storyboard is then edited in Studio like any other.
+  - Evergreen templates: in code (src/lib/templates/catalogue.ts).
+  - Trend templates: in the database, published by Reeldeal staff (services/trends.ts) and
+    shown until their retire date. RLS hides drafts and expired ones from everyone else.
 */
 
 type Tier = "basic" | "standard";
@@ -27,7 +29,33 @@ async function orgPlan(sql: Sql, orgId: string) {
   return { tier: (plan?.templateTier ?? "basic") as Tier, planName: plan?.name ?? org?.plan_id ?? "Free", orgName: org?.name ?? null };
 }
 
-function summary(t: Template, tier: Tier) {
+export type TrendInfo = { added_at: string; retires_at: string; example_links: string[] };
+export type RegistryTemplate = Template & { trend?: TrendInfo };
+
+/** Templates anyone can use right now: the evergreen catalogue plus live trend templates (newest first). */
+export async function loadRegistry(sql: Sql): Promise<RegistryTemplate[]> {
+  const rows = await sql.query<{ id: string; current_version: number; example_links: string[]; trend_added_at: string; retire_after: string; definition: unknown }>(
+    `select t.id, t.current_version, t.example_links, t.trend_added_at, t.retire_after, v.definition
+       from public.templates t join public.template_versions v on v.template_id = t.id and v.version = t.current_version
+      where t.status = 'published' and t.retire_after > now()
+      order by t.trend_added_at desc`,
+  );
+  const trends: RegistryTemplate[] = [];
+  for (const r of rows) {
+    // Saved definitions were validated by trends.ts; skip anything that no longer parses rather than break the gallery.
+    const parsed = Template.safeParse({ ...(r.definition as object), id: r.id, version: r.current_version, kind: "trend" });
+    if (parsed.success) trends.push({ ...parsed.data, trend: { added_at: new Date(r.trend_added_at).toISOString(), retires_at: new Date(r.retire_after).toISOString(), example_links: r.example_links } });
+  }
+  return [...trends, ...CATALOGUE];
+}
+
+async function findTemplate(sql: Sql, id: string) {
+  const t = (await loadRegistry(sql)).find((x) => x.id === id);
+  if (!t) throw notFound("Template");
+  return t;
+}
+
+function summary(t: RegistryTemplate, tier: Tier) {
   return {
     id: t.id,
     version: t.version,
@@ -42,6 +70,8 @@ function summary(t: Template, tier: Tier) {
     duration_seconds: totalSeconds(t),
     scenes: t.slots.length,
     footage_shots: footageSlots(t),
+    trend: t.trend ?? null,
+    structure: t.slots.map((s) => ({ seconds: s.seconds, footage: s.want !== null })),
   };
 }
 
@@ -54,9 +84,9 @@ export const ListTemplatesInput = z.object({
 
 export async function listTemplates(ctx: Ctx, raw: z.input<typeof ListTemplatesInput> = {}) {
   const i = parseInput(ListTemplatesInput, raw);
-  const { tier, planName } = await asUser(ctx, (sql) => orgPlan(sql, ctx.principal.orgId));
+  const { tier, planName, registry } = await asUser(ctx, async (sql) => ({ ...(await orgPlan(sql, ctx.principal.orgId)), registry: await loadRegistry(sql) }));
   const q = i.query?.toLowerCase();
-  const list = CATALOGUE.filter(
+  const list = registry.filter(
     (t) =>
       (!i.industry || t.industries.includes(i.industry as never)) &&
       (!i.goal || t.goals.includes(i.goal as never)) &&
@@ -131,9 +161,8 @@ export const TemplateDetailsInput = z.object({
 /** A template in full, the values we can prefill, and how well the library covers its shots (nothing is saved). */
 export async function templateDetails(ctx: Ctx, raw: z.input<typeof TemplateDetailsInput>) {
   const i = parseInput(TemplateDetailsInput, raw);
-  const t = getTemplate(i.template_id);
-  if (!t) throw notFound("Template");
   return asUser(ctx, async (sql) => {
+    const t = await findTemplate(sql, i.template_id);
     const plan = await orgPlan(sql, ctx.principal.orgId);
     const project = i.project_id ? await loadProject(sql, ctx.principal.orgId, i.project_id) : null;
     const format = i.format ?? (project && t.formats.includes(project.formats[0] as never) ? (project.formats[0] as Template["formats"][number]) : t.formats[0]);
@@ -186,8 +215,7 @@ export async function applyTemplate(ctx: Ctx, raw: z.input<typeof ApplyTemplateI
   requireScope(ctx.principal, "mcp:write");
   requireRole(ctx.principal, "editor");
   const i = parseInput(ApplyTemplateInput, raw);
-  const t = getTemplate(i.template_id);
-  if (!t) throw notFound("Template");
+  const t = await asUser(ctx, (sql) => findTemplate(sql, i.template_id));
   if (i.project_id && (i.project_name || i.brand_id)) throw invalid("Give either project_id (an existing project) or project_name and brand_id (a new one), not both.");
   const format = i.format ?? t.formats[0];
   if (!t.formats.includes(format)) throw invalid(`"${t.name}" is made for ${t.formats.join(", ")}.`);
@@ -269,7 +297,7 @@ export async function applyTemplate(ctx: Ctx, raw: z.input<typeof ApplyTemplateI
   return {
     ...saved,
     project_id: projectId,
-    template: { id: t.id, version: t.version, name: t.name },
+    template: { id: t.id, version: t.version, name: t.name, kind: t.kind },
     title,
     format,
     total_duration_seconds: total,
@@ -284,9 +312,7 @@ export async function applyTemplate(ctx: Ctx, raw: z.input<typeof ApplyTemplateI
 
 /** The recipe in words, for the AI storyboard writer (creative.ts). */
 export async function templateRecipe(ctx: Ctx, templateId: string, rawValues: Record<string, string> = {}) {
-  const t = getTemplate(templateId);
-  if (!t) throw notFound("Template");
-  const plan = await asUser(ctx, (sql) => orgPlan(sql, ctx.principal.orgId));
+  const { t, plan } = await asUser(ctx, async (sql) => ({ t: await findTemplate(sql, templateId), plan: await orgPlan(sql, ctx.principal.orgId) }));
   if (!tierAllows(plan.tier, t)) throw forbidden(`"${t.name}" is on paid plans. Your ${plan.planName} plan includes the basic templates.`);
   const values = cleanValues(t, rawValues);
   const lines = t.slots.map((s, k) => {

@@ -2,7 +2,7 @@
   Rollback for 20261207000001_music_captions.sql. Run by hand, only with approval.
 
   DATA EFFECT: deletes every transcript, every transcription job, and the music and caption
-  settings of every storyboard version (scenes keep their caption cues in jsonb, unused).
+  settings of every storyboard version, including edited caption text.
   Transcription consent is forgotten. Export first if needed:
     copy (select * from public.media_transcripts) to stdout csv header;
 */

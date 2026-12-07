@@ -421,6 +421,7 @@ export const TOOLS: ToolDef[] = [
       formats: z.array(z.enum(FORMATS)).min(1).max(4).optional().describe("Defaults to the project's formats; each extra format costs 1 credit"),
       confirm: z.boolean().optional().describe("Set true only after the user has agreed to the quoted cost"),
       quote_token: z.string().max(2000).optional(),
+      without_music: z.boolean().optional().describe("Leave the storyboard's music out of this export, e.g. so the user can add a sound the platform licenses when posting (trend templates). Pass the same value when confirming"),
     }),
     output: loose({ status: z.enum(["confirmation_required", "queued"]), message: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
