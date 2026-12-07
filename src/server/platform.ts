@@ -58,7 +58,7 @@ export async function createPlatform(opts: { log?: Logger; db?: Db; autoMigrateE
     env.AI_PROVIDER === "fixture"
       ? createFixtureProvider()
       : env.OPENAI_API_KEY
-        ? createOpenAiProvider({ apiKey: env.OPENAI_API_KEY, baseUrl: env.OPENAI_BASE_URL, model: env.OPENAI_MODEL, timeoutMs: env.OPENAI_TIMEOUT_MS })
+        ? createOpenAiProvider({ apiKey: env.OPENAI_API_KEY, baseUrl: env.OPENAI_BASE_URL, model: env.OPENAI_MODEL, transcribeModel: env.OPENAI_TRANSCRIBE_MODEL, timeoutMs: env.OPENAI_TIMEOUT_MS })
         : null;
   if (env.AI_PROVIDER === "fixture") log.warn("AI_PROVIDER=fixture: creative output is deterministic test data, not AI");
 

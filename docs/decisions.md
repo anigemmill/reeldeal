@@ -386,3 +386,19 @@ How it is wired: `docs/app.md`. Decisions:
 - **`SIGN_UP_OPEN = true`** at the owner's request: "Start free", plan and prompt buttons go to
   sign-up again and the Sign in links are back. Supabase Auth, Resend email (link-scanner-safe
   Confirm page), the database (TLS, `reeldeal_web`) and R2 storage are all live in production.
+
+## Music, beat sync and captions (2026-12-07)
+
+- **Built after the Templify comparison** (`docs/competitors/templify.md`): pricing already sold
+  music and captions. Details and go-live steps: `docs/audio-captions.md`.
+- **Music comes from the customer's own library, with a rights confirmation** recorded per
+  storyboard version, until the owner chooses a licensing partner. Nothing suggests a stock library exists.
+- **Beat tracking runs locally** (own TypeScript implementation on FFmpeg-decoded audio): no new
+  dependency, nothing sent to AI, not charged.
+- **Transcription has its own consent switch**, separate from AI media analysis, because it sends
+  sound rather than keyframes. Off by default; admins only. Charged to the analysis allowance.
+- **Captions are stored per clip in source time**, so edits survive trimming, re-ordering and beat sync.
+- **Lower captions sit above the bottom fifth of vertical video** (platform UI); on-screen text over
+  footage moves to the top when they're on.
+- **Needs owner approval:** migration `20261207000001_music_captions` (additive), and a Privacy
+  Policy line about transcription.

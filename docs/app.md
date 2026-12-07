@@ -49,10 +49,14 @@ the same platform services as the MCP server.
 | Studio | Real timeline, preview of source clips (or the latest render), inspector edits saved as new versions, assistant revisions, version view and restore, render |
 | Brands | Create (within plan), edit voice, audiences, colours, fonts, guidelines, restrictions, logo; versions kept |
 | Projects, Exports | Real lists; signed downloads; failed renders shown as not charged |
+| Music | Upload MP3/WAV/AAC/M4A to the library; analysed for tempo, beats and a waveform (FFmpeg + our own beat tracker, nothing sent to AI, not charged). Studio Audio tab: choose a track (with a rights confirmation), start point, volume, clip sound (dip, keep, music only); previewed in step with the scenes; mixed into renders |
+| Beat sync | "Sync cuts to the beat" in the Audio tab moves each cut onto a beat (every beat, 2 beats, a bar, or auto) without cutting text short or running out of footage. Changes the draft only |
+| Captions | Captions tab: speech-to-text of the storyboard's clips (OpenAI, only with the workspace's transcription consent), short cues per clip, editable line by line, three styles, lower or middle; shown in the preview and burnt into renders |
 
 Shown but disabled, with the reason on screen: undo/redo, split/trim inside clips,
-captions, music and voice-over (renders keep each clip's own sound; brand cards are silent), colour, review links,
-templates.
+voice-over, colour, review links, templates. There is no licensed stock music library yet (the
+licensing partner is an open decision), so music comes from the customer's own files.
+Details: `docs/audio-captions.md`.
 
 ## Run it locally
 
@@ -113,4 +117,8 @@ H.264 at 30 fps capped at 10 Mbit/s, AAC 48 kHz stereo, fast-start. Clips are ce
 to fill the frame and keep their own sound; brand cards use the brand's first colour with
 large centred text and are silent. "Cut" joins directly, "fade" fades in from black,
 "dissolve" cross-fades picture and sound while keeping each scene's length.
-`src/server/workers/render-quality.test.ts` checks these properties on a real render.
+A music bed is mixed in at the chosen volume (fade in, 1.5 s fade out, limiter), dipped under the
+clips' own sound with sidechain compression unless set to "keep" or "music only". Captions are
+burnt in with libass (Inter bold with an outline, a brand-colour box, or minimal); lower captions
+sit above the bottom fifth of vertical video, and on-screen text over footage moves to the top.
+`src/server/workers/render-quality.test.ts` and `music-captions.test.ts` check these properties on real renders.

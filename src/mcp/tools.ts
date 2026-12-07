@@ -8,6 +8,7 @@ import { getPlatformStatus } from "@/server/services/platform";
 import { createProject, FORMATS, getProject, listProjects, SceneInput, submitStoryboard } from "@/server/services/projects";
 import { createVideo, getExport, getRenderStatus, listExports, retryRender } from "@/server/services/render";
 import { getUsage } from "@/server/services/usage";
+import { addCaptions, AddCaptionsInput, beatSyncScenes, BeatSyncInput, CaptionsInput, captionsStatus, CaptionsRequest, getTranscript, requestTranscription, SoundtrackInput } from "@/server/services/audio";
 import { getMyWorkspace } from "@/server/services/workspace";
 
 /*
@@ -188,7 +189,7 @@ export const TOOLS: ToolDef[] = [
     name: "analyse_media",
     title: "Analyse footage",
     description:
-      "Queue a background analysis. Videos: duration, dimensions, scene changes with keyframes, and technical quality; AI descriptions and tags only if the workspace has consented to AI media analysis. Images: dimensions and a thumbnail. Uses the plan's analysis minutes. Returns a job; poll get_media_analysis or get_render_status with the job id. Asking again while one is running returns the same job.",
+      "Queue a background analysis. Videos: duration, dimensions, scene changes with keyframes, and technical quality; AI descriptions and tags only if the workspace has consented to AI media analysis. Images: dimensions and a thumbnail. Audio (music): tempo, beat times and a waveform, for music beds and beat sync. Videos use the plan's analysis minutes. Returns a job; poll get_media_analysis or get_render_status with the job id. Asking again while one is running returns the same job.",
     scope: "mcp:write",
     input: z.object({ media_id: id("Media asset") }),
     output: jobOutput,
@@ -300,10 +301,73 @@ export const TOOLS: ToolDef[] = [
     description:
       "Save a storyboard you have written (for example with the user) as a new version of a project's storyboard. Each scene: duration_seconds, optional asset_id (footage from search_media) with source_in_seconds, on_screen_text (max 80 characters), voiceover, visual_description, transition (cut, dissolve, fade). Validated strictly against the real footage: unknown ids or timestamps past the end of a clip are rejected. A scene without footage becomes a brand-colour title card and needs on_screen_text.",
     scope: "mcp:write",
-    input: z.object({ project_id: id("Project"), title: z.string().min(1).max(160), format: z.enum(FORMATS), scenes: z.array(SceneInput).min(1).max(30) }),
+    input: z.object({
+      project_id: id("Project"),
+      title: z.string().min(1).max(160),
+      format: z.enum(FORMATS),
+      scenes: z.array(SceneInput).min(1).max(30),
+      soundtrack: SoundtrackInput.nullable()
+        .optional()
+        .describe("Music bed: an analysed audio file from the workspace's library (search_media with kind audio). rights_confirmed must be true, and only after the user has confirmed they have the rights to use the track. Omit to keep the current music; null removes it."),
+      captions: CaptionsInput.nullable().optional().describe("Caption settings and per-clip cues in each clip's own time. Usually managed with add_captions. Omit to keep the current captions; null removes them."),
+    }),
     output: loose({ storyboard_id: z.string(), version: z.number(), renderable: z.boolean() }),
     annotations: WRITE,
     run: (ctx, a) => submitStoryboard(ctx, a),
+  }),
+
+  tool({
+    name: "beat_sync_storyboard",
+    title: "Sync cuts to the music",
+    description:
+      "Work out new scene lengths so each cut lands on a beat of a music track (every beat, every 2nd, every 4th, or auto from the typical scene length). Never shortens on-screen text below its reading time or runs past the end of a clip. Saves nothing: pass the returned durations into submit_storyboard (with the soundtrack) to keep them.",
+    scope: "mcp:read",
+    input: BeatSyncInput,
+    output: loose({ bpm: z.number(), durations: z.array(z.number()), moved: z.number(), notes: z.array(z.string()) }),
+    annotations: READ,
+    run: (ctx, a) => beatSyncScenes(ctx, a),
+  }),
+  tool({
+    name: "get_captions_status",
+    title: "Captions status",
+    description: "For a storyboard: whether the workspace allows transcription, whether speech-to-text is available, which clips are already transcribed, and the latest transcription job.",
+    scope: "mcp:read",
+    input: CaptionsRequest,
+    output: loose({ consent: z.boolean(), available: z.boolean() }),
+    annotations: READ,
+    run: (ctx, a) => captionsStatus(ctx, a),
+  }),
+  tool({
+    name: "request_captions",
+    title: "Transcribe clips for captions",
+    description:
+      "Queue speech-to-text for the storyboard's clips that have no transcript yet. Sends each clip's sound (not its picture) to the AI provider, so it needs the workspace admin's transcription consent. Uses the plan's analysis minutes. Returns status 'ready' if every clip is already transcribed, otherwise a job: poll get_render_status, then call add_captions.",
+    scope: "mcp:write",
+    input: CaptionsRequest,
+    output: loose({ status: z.string() }),
+    annotations: { ...WRITE, idempotentHint: true },
+    available: (p) => Boolean(p.ai?.transcribe),
+    run: (ctx, a) => requestTranscription(ctx, a),
+  }),
+  tool({
+    name: "add_captions",
+    title: "Add captions to a storyboard",
+    description: "Save a new storyboard version with captions turned on, built from the clips' transcripts (style: bold, boxed or minimal; position: bottom or middle). Cues already edited in the storyboard are kept. The render burns them in.",
+    scope: "mcp:write",
+    input: AddCaptionsInput,
+    output: loose({ storyboard_id: z.string(), version: z.number(), cue_count: z.number() }),
+    annotations: WRITE,
+    run: (ctx, a) => addCaptions(ctx, a),
+  }),
+  tool({
+    name: "get_transcript",
+    title: "Get a clip's transcript",
+    description: "The stored speech-to-text transcript of a video clip (language, text, word count).",
+    scope: "mcp:read",
+    input: z.object({ media_id: id("Media asset") }),
+    output: loose({ media_id: z.string(), text: z.string() }),
+    annotations: READ,
+    run: (ctx, a) => getTranscript(ctx, a.media_id),
   }),
 
   /* ---------------- E. Video creation and rendering ---------------- */

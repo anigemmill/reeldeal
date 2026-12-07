@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 /*
   Thin, safe wrappers around ffmpeg/ffprobe. Arguments are always passed as an
@@ -120,6 +121,26 @@ export async function measureQuality(t: MediaTools, path: string, probeResult: P
 
 export async function extractFrame(t: MediaTools, path: string, atSeconds: number, out: string, width = 480) {
   await run(t.ffmpeg, ["-hide_banner", "-loglevel", "error", "-ss", String(Math.max(0, atSeconds)), "-i", path, "-frames:v", "1", "-vf", `scale=${width}:-2`, "-q:v", "4", "-y", out], { timeoutMs: 60_000 });
+}
+
+/** Decode the first audio stream to mono 32-bit float PCM at `sampleRate` (for beat tracking and waveforms). */
+export async function decodeMono(t: MediaTools, path: string, out: string, sampleRate: number, maxSeconds = 900): Promise<Float32Array> {
+  await run(t.ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", path, "-t", String(maxSeconds), "-vn", "-ac", "1", "-ar", String(sampleRate), "-f", "f32le", "-y", out], { timeoutMs: 5 * 60_000 });
+  const buf = await readFile(out);
+  return new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.byteLength / 4));
+}
+
+/** Peak level per bucket (0–1), for drawing a waveform. */
+export function waveform(samples: Float32Array, buckets = 240): number[] {
+  const size = Math.max(1, Math.floor(samples.length / buckets));
+  const peaks: number[] = [];
+  for (let b = 0; b < buckets && b * size < samples.length; b++) {
+    let m = 0;
+    for (let i = b * size; i < Math.min(samples.length, (b + 1) * size); i++) m = Math.max(m, Math.abs(samples[i]!));
+    peaks.push(m);
+  }
+  const top = Math.max(...peaks, 1e-6);
+  return peaks.map((p) => Math.round((p / top) * 100) / 100);
 }
 
 export const FONT_CANDIDATES = ["/usr/share/fonts/opentype/inter/Inter-Bold.otf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"];

@@ -7,7 +7,10 @@ import { assertStillOwned, completeJob, failJob, reportProgress, type JobRow } f
 import type { Scene } from "../services/projects";
 import { currentPeriod } from "../services/usage";
 import { exportKey, ownedKey } from "../storage/types";
+import { timelineCues, type Captions } from "@/lib/audio/captions";
+import type { Soundtrack } from "../services/audio";
 import { defaultFont, probe, run } from "./ffmpeg";
+import { finishPass } from "./finish";
 
 /*
   FFmpeg renderer (v1). Turns a storyboard into real MP4 files, one per format:
@@ -17,7 +20,9 @@ import { defaultFont, probe, run } from "./ffmpeg";
   "dissolve" cross-fades picture and sound with the previous scene (the previous scene
   is rendered slightly longer, so every scene keeps its storyboard length).
   Sound: each clip keeps its own sound (with short fades so cuts don't click); text
-  cards are silent. No music or voice-over yet. H.264 (capped at 10 Mbit/s) + AAC,
+  cards are silent. A final pass (finish.ts) adds the storyboard's music bed and burns in
+  its captions; with captions at the bottom, on-screen text over footage moves to the top
+  so the two never overlap. No voice-over yet. H.264 (capped at 10 Mbit/s) + AAC,
   30 fps, fast-start.
 
   Billing: on success the held credits become a charge; on failure the hold is
@@ -60,7 +65,7 @@ function brandColours(colours: unknown): { box: string; text: string } {
  * One scene as its own clip, exactly `length` seconds long (the scene's duration plus any
  * overlap the next scene dissolves over). Short clips hold their last frame.
  */
-async function renderSegment(p: Platform, s: Scene, src: { path: string; hasAudio: boolean } | null, length: number, fadeFromBlack: boolean, out: string, w: number, h: number, colours: { box: string; text: string }, workDir: string, preset: string) {
+async function renderSegment(p: Platform, s: Scene, src: { path: string; hasAudio: boolean } | null, length: number, fadeFromBlack: boolean, out: string, w: number, h: number, colours: { box: string; text: string }, workDir: string, preset: string, textAtTop = false) {
   const font = defaultFont();
   const L = length.toFixed(3);
   const v: string[] = [];
@@ -78,7 +83,7 @@ async function renderSegment(p: Platform, s: Scene, src: { path: string; hasAudi
     // Lower third over footage; larger, centred type on brand cards.
     await writeFile(textFile, wrap(s.on_screen_text, src ? 22 : 16));
     const size = Math.round(h * (w > h ? (src ? 0.06 : 0.085) : src ? 0.042 : 0.058));
-    const y = src ? "h*0.70" : "(h-text_h)/2";
+    const y = src ? (textAtTop ? "h*0.12" : "h*0.70") : "(h-text_h)/2";
     v.push(
       `drawtext=fontfile='${font}':textfile='${textFile}':fontsize=${size}:fontcolor=0x${colours.text}:line_spacing=${Math.round(size * 0.25)}:x=(w-text_w)/2:y=${y}` +
         (src ? `:box=1:boxcolor=0x${colours.box}@0.88:boxborderw=${Math.round(size * 0.5)}` : ""),
@@ -137,8 +142,8 @@ export async function runRender(p: Platform, job: JobRow, workDir: string, opts:
   try {
     const input = job.input as { project_id: string; storyboard_id: string; formats: string[]; credits: number };
     const [sb] = await sys((sql) =>
-      sql.query<{ id: string; scenes: Scene[]; colours: unknown; project_name: string }>(
-        `select s.id, s.scenes, b.colours, p.name as project_name from public.storyboards s
+      sql.query<{ id: string; scenes: Scene[]; colours: unknown; project_name: string; soundtrack: Soundtrack | null; captions: Captions | null }>(
+        `select s.id, s.scenes, s.soundtrack, s.captions, b.colours, p.name as project_name from public.storyboards s
            join public.projects p on p.id = s.project_id left join public.brand_profiles b on b.id = p.brand_id
           where s.id = $1 and s.org_id = $2`,
         [input.storyboard_id, job.org_id],
@@ -162,6 +167,20 @@ export async function runRender(p: Platform, job: JobRow, workDir: string, opts:
       sources.set(id, { path: local, hasAudio: (await probe(p.media, local)).has_audio });
     }
 
+    // Music bed (one download), and captions placed on the finished timeline.
+    let music: { path: string; soundtrack: Soundtrack } | null = null;
+    if (sb.soundtrack) {
+      const [m] = await sys((sql) => sql.query<{ storage_key: string; title: string }>("select storage_key, title from public.media_assets where id = $1 and org_id = $2 and kind = 'audio' and status = 'ready'", [sb.soundtrack!.asset_id, job.org_id]));
+      if (!m) throw Object.assign(new Error(`The music "${sb.soundtrack.title}" is no longer in your library. Choose other music in Studio, then render again.`), { retryable: false });
+      const local = join(workDir, "music");
+      await p.storage.downloadToFile(ownedKey(m.storage_key, job.org_id), local).catch((e: unknown) => {
+        throw (e as { missing?: boolean }).missing ? Object.assign(new Error(`The music "${m.title}" is missing from storage. Choose other music in Studio, then render again.`), { retryable: false }) : e;
+      });
+      music = { path: local, soundtrack: sb.soundtrack };
+    }
+    const cues = sb.captions?.enabled ? timelineCues(sb.scenes, sb.captions.tracks ?? {}) : [];
+    const textAtTop = cues.length > 0 && sb.captions!.position === "bottom";
+
     const scale = opts.resolutionScale ?? 1;
     const preset = opts.preset ?? "veryfast";
     const outputs: { exportId: string; format: string; key: string; size: number; duration: number; width: number; height: number }[] = [];
@@ -177,13 +196,24 @@ export async function runRender(p: Platform, job: JobRow, workDir: string, opts:
         const length = s.duration_seconds + (sb.scenes[i + 1] ? dissolveSeconds(s, sb.scenes[i + 1]!) : 0);
         const fadeFromBlack = s.transition === "fade" || (i === 0 && s.transition === "dissolve");
         const out = join(workDir, `${tag}-${s.scene_number}.mp4`);
-        await renderSegment(p, s, s.asset_id ? sources.get(s.asset_id)! : null, length, fadeFromBlack, out, w, h, colours, workDir, preset);
+        await renderSegment(p, s, s.asset_id ? sources.get(s.asset_id)! : null, length, fadeFromBlack, out, w, h, colours, workDir, preset, textAtTop);
         segs.push({ path: out, length, dissolve: into });
         await sys((sql) => reportProgress(sql, job.id, `rendering ${format} · scene ${s.scene_number} of ${sb.scenes.length}`, 10 + (80 * ++done) / steps));
       }
       await sys((sql) => reportProgress(sql, job.id, `joining ${format}`, 10 + (80 * done) / steps));
-      const final = join(workDir, `${tag}-final.mp4`);
-      await assemble(p, segs, final, preset, workDir, tag);
+      const joined = join(workDir, `${tag}-joined.mp4`);
+      await assemble(p, segs, joined, preset, workDir, tag);
+      let final = joined;
+      if (music || cues.length) {
+        await sys((sql) => reportProgress(sql, job.id, `${music ? "adding music" : ""}${music && cues.length ? " and " : ""}${cues.length ? "captions" : ""} · ${format}`, 10 + (80 * done) / steps));
+        final = join(workDir, `${tag}-final.mp4`);
+        const total = Math.round(sb.scenes.reduce((a, x) => a + x.duration_seconds, 0) * 1000) / 1000;
+        await finishPass(p.media, {
+          input: joined, out: final, duration: total, workDir, tag, preset, music,
+          captions: cues.length ? { cues, style: sb.captions!.style, position: sb.captions!.position, w, h, brandHex: colours.box, textHex: colours.text } : null,
+          videoEncode: VIDEO_ENCODE, audioEncode: AUDIO_ENCODE,
+        });
+      }
       const meta = await probe(p.media, final);
       const exportId = randomUUID();
       const key = exportKey(job.org_id, exportId);

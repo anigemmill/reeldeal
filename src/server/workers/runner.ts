@@ -5,6 +5,7 @@ import type { Platform } from "../context";
 import { claimNextJob, failJob, heartbeat, releaseJob, requeueStaleJobs, type JobKind, type JobRow } from "../services/jobs";
 import { runMediaAnalysis } from "./analysis";
 import { runRender, type RenderOptions } from "./render";
+import { runTranscription } from "./transcribe";
 
 /*
   Job worker: claims queued jobs (SKIP LOCKED, so several workers can run safely),
@@ -23,7 +24,7 @@ export type Worker = { start(): void; stop(opts?: { graceMs?: number }): Promise
 export type WorkerOptions = { kinds?: JobKind[]; workerId?: string; pollMs?: number; render?: RenderOptions; heartbeatMs?: number; staleAfterSeconds?: number };
 
 export function createWorker(p: Platform, opts: WorkerOptions = {}): Worker {
-  const kinds = opts.kinds ?? ["media_analysis", "render"];
+  const kinds = opts.kinds ?? ["media_analysis", "render", "transcription"];
   const workerId = opts.workerId ?? `worker-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   const log = p.log.child({ worker: workerId });
   let timer: NodeJS.Timeout | null = null;
@@ -49,6 +50,7 @@ export function createWorker(p: Platform, opts: WorkerOptions = {}): Worker {
     log.info("job started", { job_id: job.id, kind: job.kind, org_id: job.org_id });
     try {
       if (job.kind === "media_analysis") await runMediaAnalysis(p, job, dir);
+      else if (job.kind === "transcription") await runTranscription(p, job, dir);
       else await runRender(p, job, dir, opts.render);
       log.info("job succeeded", { job_id: job.id, ms: Date.now() - started });
     } catch (e) {

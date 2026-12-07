@@ -7,9 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { projectState, saveScenes, writeStoryboard } from "@/app/(app)/_actions/creative";
 import { searchLibrary } from "@/app/(app)/_actions/media";
 import { exportDownload } from "@/app/(app)/_actions/render";
-import { loadVersion, restoreVersion, scenePreviews } from "@/app/(app)/_actions/studio";
+import { beatSyncDraft, loadVersion, musicInfo, restoreVersion, scenePreviews } from "@/app/(app)/_actions/studio";
 import { Thumb } from "@/components/app/media/thumb";
 import { RenderPanel } from "@/components/app/render/render-panel";
+import { CaptionLane, CaptionOverlay, CaptionsPanel, MusicLane, MusicPanel, MusicPlayer, type DraftSoundtrack, type MusicInfo } from "@/components/app/studio/studio-audio";
 import { LogoMark } from "@/components/brand/logo";
 import { AiBadge, Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
+import { cueAt, timelineCues, type Captions } from "@/lib/audio/captions";
 import { duration, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -26,11 +28,15 @@ import { cn } from "@/lib/utils";
   The timeline is the project's storyboard; the preview plays the actual source
   clips scene by scene, or the rendered MP4. Edits are kept as a draft and saved as a
   new storyboard version (versions are never overwritten). The assistant revises
-  through the shared creative service. Not built yet, and shown disabled: cutting
-  inside clips, music, voice-over recording, captions, colour, undo, review links.
+  through the shared creative service. Music (with beat sync) and captions are part of
+  the draft too (studio-audio.tsx). Not built yet, and shown disabled: cutting inside
+  clips, voice-over recording, colour, undo, review links.
 */
 
 type Scene = { scene_number?: number; duration_seconds: number; purpose: string | null; on_screen_text: string | null; voiceover: string | null; visual_description: string | null; asset_id: string | null; asset_title?: string; source_in_seconds: number | null; transition: "cut" | "dissolve" | "fade"; audio_notes: string | null };
+type StoredSoundtrack = { asset_id: string; title: string; start_seconds: number; volume: number; clip_audio: DraftSoundtrack["clip_audio"]; bpm?: number | null } | null;
+type Version = { id: string; version: number; title: string; format: string; scenes: Scene[]; created_at: string | null; soundtrack: StoredSoundtrack; captions: Captions | null };
+const toDraftMusic = (s: StoredSoundtrack | undefined): DraftSoundtrack | null => (s ? { asset_id: s.asset_id, title: s.title, start_seconds: s.start_seconds, volume: s.volume, clip_audio: s.clip_audio, rights_confirmed: true, bpm: s.bpm ?? null } : null);
 type State = Extract<Awaited<ReturnType<typeof projectState>>, { ok: true }>["data"];
 type LibItem = { id: string; title: string; duration_seconds: number | null; thumbnail_url?: string | null; status: string; kind: string };
 type Brand = { name: string; colours: { name: string; hex: string }[]; typography: { headings?: string; body?: string } | null } | null;
@@ -39,19 +45,35 @@ const RATIO_CSS: Record<string, string> = { "9:16": "9 / 16", "1:1": "1 / 1", "1
 const panelTab = "h-8 flex-1 rounded-[8px] border-0 px-2 text-xs data-[state=active]:bg-surface-muted";
 const tc = (t: number) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
-export function StudioWorkspace({ initial, library, brand, workspaceName, canEdit, aiConfigured }: { initial: State; library: LibItem[]; brand: Brand; workspaceName: string; canEdit: boolean; aiConfigured: boolean }) {
+export function StudioWorkspace({ initial, library, brand, workspaceName, canEdit, canManage, aiConfigured }: { initial: State; library: LibItem[]; brand: Brand; workspaceName: string; canEdit: boolean; canManage: boolean; aiConfigured: boolean }) {
   const router = useRouter();
   const [state, setState] = useState(initial);
   const project = state.project;
   const saved = project.storyboard;
-  const [viewing, setViewing] = useState<{ id: string; version: number; title: string; format: string; scenes: Scene[]; created_at: string | null } | null>(null);
-  const base = viewing ?? (saved ? { id: saved.id, version: saved.version, title: saved.title, format: saved.format, scenes: saved.scenes as Scene[], created_at: saved.created_at } : null);
+  const [viewing, setViewing] = useState<Version | null>(null);
+  const base: Version | null =
+    viewing ??
+    (saved ? { id: saved.id, version: saved.version, title: saved.title, format: saved.format, scenes: saved.scenes as Scene[], created_at: saved.created_at, soundtrack: (saved.soundtrack ?? null) as StoredSoundtrack, captions: saved.captions ?? null } : null);
   const [draft, setDraft] = useState<Scene[]>((base?.scenes ?? []) as Scene[]);
   const [title, setTitle] = useState(base?.title ?? project.name);
+  const [music, setMusic] = useState<DraftSoundtrack | null>(toDraftMusic(base?.soundtrack));
+  const [captions, setCaptions] = useState<Captions | null>(base?.captions ?? null);
+  const [infoById, setInfoById] = useState<Record<string, MusicInfo | null>>({});
+  const [syncing, setSyncing] = useState(false);
   const format = (base?.format ?? project.formats[0] ?? "9:16") as "9:16" | "1:1" | "16:9" | "4:5";
-  const dirty = JSON.stringify(draft) !== JSON.stringify(base?.scenes ?? []) || title !== (base?.title ?? project.name);
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(base?.scenes ?? []) ||
+    title !== (base?.title ?? project.name) ||
+    JSON.stringify(music) !== JSON.stringify(toDraftMusic(base?.soundtrack)) ||
+    JSON.stringify(captions) !== JSON.stringify(base?.captions ?? null);
+  const resetTo = (v: Version | null) => {
+    setDraft((v?.scenes ?? []) as Scene[]);
+    setTitle(v?.title ?? project.name);
+    setMusic(toDraftMusic(v?.soundtrack));
+    setCaptions(v?.captions ?? null);
+  };
   const [selected, setSelected] = useState<number | null>(draft.length ? 0 : null);
-  const [tab, setTab] = useState<"assistant" | "inspector" | "versions">("inspector");
+  const [tab, setTab] = useState<"assistant" | "inspector" | "captions" | "versions">("inspector");
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [previews, setPreviews] = useState<Record<string, string | null>>({});
@@ -77,6 +99,8 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
     const sb = r.data.project.storyboard;
     setDraft((sb?.scenes ?? []) as Scene[]);
     setTitle(sb?.title ?? r.data.project.name);
+    setMusic(toDraftMusic((sb?.soundtrack ?? null) as StoredSoundtrack));
+    setCaptions(sb?.captions ?? null);
     router.refresh();
   }, [project.id, router]);
 
@@ -91,6 +115,37 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
       live = false;
     };
   }, [assetKey, previews]);
+
+  // Tempo, beats, waveform and a playable link for the chosen music.
+  const musicId = music?.asset_id ?? null;
+  /** undefined while loading, null if the details couldn't be loaded. */
+  const info = musicId ? infoById[musicId] : null;
+  useEffect(() => {
+    if (!musicId || musicId in infoById) return;
+    let live = true;
+    musicInfo(musicId).then((r) => live && setInfoById((m) => ({ ...m, [musicId]: r.ok ? (r.data as MusicInfo) : null })));
+    return () => {
+      live = false;
+    };
+  }, [musicId, infoById]);
+
+  const cues = useMemo(() => (captions?.enabled ? timelineCues(draft, captions.tracks) : []), [captions, draft]);
+  const cue = cueAt(cues, time);
+  const textAtTop = cues.length > 0 && captions?.position === "bottom";
+
+  const syncToBeat = async (grid: 1 | 2 | 4 | "auto") => {
+    if (!music) return;
+    setSyncing(true);
+    const r = await beatSyncDraft({ music_asset_id: music.asset_id, start_seconds: music.start_seconds, grid, scenes: draft.map((s) => ({ duration_seconds: s.duration_seconds, on_screen_text: s.on_screen_text, asset_id: s.asset_id, source_in_seconds: s.source_in_seconds })) });
+    setSyncing(false);
+    if (!r.ok) return toast({ title: "Cuts not moved", description: r.error.message, tone: "warning" });
+    setDraft((d) => d.map((s, i) => ({ ...s, duration_seconds: r.data.durations[i] ?? s.duration_seconds })));
+    toast({
+      title: r.data.moved ? `Moved ${r.data.moved} cut${r.data.moved === 1 ? "" : "s"} onto the beat` : "Cuts were already on the beat",
+      description: [`${Math.round(r.data.bpm)} BPM, cutting every ${r.data.grid === 1 ? "beat" : r.data.grid === 4 ? "bar" : `${r.data.grid} beats`}. Now ${duration(r.data.total_duration_seconds)}.`, ...r.data.notes].join(" "),
+      tone: "ai",
+    });
+  };
 
   // Playback clock (scene preview mode).
   const last = useRef(0);
@@ -125,11 +180,14 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
   };
 
   const save = async () => {
+    if (music && !music.rights_confirmed) return toast({ title: "Confirm the music rights first", description: "Tick “I have the rights to use this music” in the Audio tab, or remove the music.", tone: "warning" });
     setSaving(true);
     const r = await saveScenes({
       project_id: project.id,
       title,
       format,
+      soundtrack: music ? { asset_id: music.asset_id, start_seconds: music.start_seconds, volume: music.volume, clip_audio: music.clip_audio, rights_confirmed: true } : null,
+      captions,
       scenes: draft.map((s) => ({ duration_seconds: s.duration_seconds, purpose: s.purpose ?? undefined, on_screen_text: s.on_screen_text || null, voiceover: s.voiceover || null, visual_description: s.visual_description ?? undefined, asset_id: s.asset_id, source_in_seconds: s.asset_id ? (s.source_in_seconds ?? 0) : null, transition: s.transition, audio_notes: s.audio_notes })),
     });
     setSaving(false);
@@ -174,7 +232,7 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
           </IconButton>
           {dirty ? (
             <>
-              <Button variant="ghost" size="sm" onClick={() => (setDraft((base?.scenes ?? []) as Scene[]), setTitle(base?.title ?? project.name))}>
+              <Button variant="ghost" size="sm" onClick={() => resetTo(base)}>
                 Discard
               </Button>
               <Button variant="primary" size="sm" loading={saving} disabled={!canEdit || draft.length === 0} onClick={save}>
@@ -192,6 +250,7 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
             initial={library}
             brand={brand}
             canEdit={canEdit}
+            audio={<MusicPanel soundtrack={music} onChange={setMusic} info={info} canEdit={canEdit} syncing={syncing} onBeatSync={syncToBeat} />}
             selectedScene={selected}
             onUse={(m) => {
               setThumbs((t) => ({ ...t, [m.id]: m.thumbnail_url ?? null }));
@@ -216,8 +275,10 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
                 <div className="relative isolate max-h-full max-w-full overflow-hidden rounded-md bg-primary" style={{ aspectRatio: RATIO_CSS[format], height: format === "16:9" ? "auto" : "100%", width: format === "16:9" ? "100%" : "auto" }}>
                   {scene ? <ScenePlayer scene={scene} src={scene.asset_id ? previews[scene.asset_id] : null} poster={scene.asset_id ? thumbs[scene.asset_id] : null} offset={time - (starts[current] ?? 0)} playing={playing} /> : null}
                   <span aria-hidden className="absolute inset-[6%] rounded border border-dashed border-on-media/30" />
+                  {mode === "scenes" && music ? <MusicPlayer src={info?.preview_url ?? null} start={music.start_seconds} volume={music.volume} time={time} playing={playing} trackSeconds={info?.duration_seconds ?? 0} /> : null}
+                  <CaptionOverlay cue={cue} style={captions?.style ?? "bold"} position={captions?.position ?? "bottom"} />
                   {scene?.on_screen_text ? (
-                    <p className="absolute inset-x-[8%] bottom-[13%] font-display text-[clamp(18px,2.2vw,28px)] leading-[1.02] font-bold tracking-[-0.02em] text-on-media [text-shadow:0_2px_14px_rgb(0_0_0/0.4)]">{scene.on_screen_text}</p>
+                    <p className={cn("absolute inset-x-[8%] font-display text-[clamp(18px,2.2vw,28px)] leading-[1.02] font-bold tracking-[-0.02em] text-on-media [text-shadow:0_2px_14px_rgb(0_0_0/0.4)]", textAtTop && scene.asset_id ? "top-[10%]" : "bottom-[13%]")}>{scene.on_screen_text}</p>
                   ) : null}
                   {!scene ? <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-on-media">Add a clip from the media panel, or ask the assistant to draft a storyboard.</p> : null}
                 </div>
@@ -237,7 +298,7 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
           <aside aria-label="Tools" className="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl bg-surface p-3 xl:w-[340px]">
             <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="flex min-h-0 flex-1 flex-col">
               <TabsList aria-label="Panel" className="gap-0.5 rounded-[10px] border-0 bg-bg p-[3px]">
-                {(["assistant", "inspector", "versions"] as const).map((t) => (
+                {(["assistant", "inspector", "captions", "versions"] as const).map((t) => (
                   <TabsTrigger key={t} value={t} className={cn(panelTab, "capitalize")}>
                     {t}
                   </TabsTrigger>
@@ -260,6 +321,19 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
                   onAddText={() => addScene(null)}
                 />
               </TabsContent>
+              <TabsContent value="captions" className="min-h-0 flex-1 overflow-y-auto pt-3">
+                <CaptionsPanel
+                  projectId={project.id}
+                  storyboardId={saved?.id ?? null}
+                  blocked={!saved ? "Save the storyboard first." : viewing ? "You're viewing an older version." : dirty && JSON.stringify(draft.map((s) => s.asset_id)) !== JSON.stringify((saved.scenes as Scene[]).map((s) => s.asset_id)) ? "Save your footage changes first, so we know which clips to transcribe." : null}
+                  canEdit={canEdit}
+                  canManage={canManage}
+                  captions={captions}
+                  onChange={setCaptions}
+                  assetIds={[...new Set(draft.map((s) => s.asset_id).filter((x): x is string => Boolean(x)))]}
+                  scene={selected !== null && draft[selected] ? { index: selected, ...draft[selected]! } : null}
+                />
+              </TabsContent>
               <TabsContent value="versions" className="min-h-0 flex-1 overflow-y-auto pt-3">
                 <Versions
                   versions={project.storyboard_versions as { id: string; version: number; title: string; source: string; created_at: string | null }[]}
@@ -268,12 +342,15 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
                   canEdit={canEdit}
                   dirty={dirty}
                   onView={async (id) => {
-                    if (id === saved?.id) return (setViewing(null), setDraft((saved?.scenes ?? []) as Scene[]), setTitle(saved?.title ?? project.name));
+                    if (id === saved?.id) {
+                      setViewing(null);
+                      return resetTo(saved ? { id: saved.id, version: saved.version, title: saved.title, format: saved.format, scenes: saved.scenes as Scene[], created_at: saved.created_at, soundtrack: (saved.soundtrack ?? null) as StoredSoundtrack, captions: saved.captions ?? null } : null);
+                    }
                     const r = await loadVersion(project.id, id);
                     if (!r.ok) return toast({ title: "Couldn't open that version", description: r.error.message, tone: "danger" });
-                    setViewing({ id: r.data.id, version: r.data.version, title: r.data.title, format: r.data.format, scenes: r.data.scenes as Scene[], created_at: r.data.created_at });
-                    setDraft(r.data.scenes as Scene[]);
-                    setTitle(r.data.title);
+                    const v: Version = { id: r.data.id, version: r.data.version, title: r.data.title, format: r.data.format, scenes: r.data.scenes as Scene[], created_at: r.data.created_at, soundtrack: r.data.soundtrack as StoredSoundtrack, captions: r.data.captions };
+                    setViewing(v);
+                    resetTo(v);
                     setSelected(0);
                   }}
                   onRestore={async (id) => {
@@ -288,7 +365,7 @@ export function StudioWorkspace({ initial, library, brand, workspaceName, canEdi
           </aside>
         </div>
 
-        <Timeline scenes={draft} starts={starts} total={total} time={time} selected={selected} thumbs={thumbs} onSeek={(t) => (seek(t), setSelected(null))} onSelect={(i) => (setSelected(i), setPlaying(false), seek((starts[i] ?? 0) + 0.05), setTab("inspector"))} />
+        <Timeline scenes={draft} starts={starts} total={total} time={time} selected={selected} thumbs={thumbs} music={music ? { info: info ?? null, start: music.start_seconds, title: music.title } : null} cues={captions?.enabled ? cues : null} onSeek={(t) => (seek(t), setSelected(null))} onSelect={(i) => (setSelected(i), setPlaying(false), seek((starts[i] ?? 0) + 0.05), setTab("inspector"))} />
       </div>
 
       <Modal open={showRender} onOpenChange={setShowRender} title={`Render “${saved?.title ?? project.name}”`} description={saved ? `Storyboard v${saved.version} · ${duration(saved.total_duration_seconds)} · ${format}` : undefined}>
@@ -331,7 +408,7 @@ function RenderedVideo({ exportId }: { exportId: string }) {
 
 /* ---- Media panel -------------------------------------------------------- */
 
-function MediaPanel({ initial, brand, canEdit, selectedScene, onUse }: { initial: LibItem[]; brand: Brand; canEdit: boolean; selectedScene: number | null; onUse: (m: LibItem) => void }) {
+function MediaPanel({ initial, brand, canEdit, selectedScene, onUse, audio }: { initial: LibItem[]; brand: Brand; canEdit: boolean; selectedScene: number | null; onUse: (m: LibItem) => void; audio: React.ReactNode }) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState(initial);
   const [focus, setFocus] = useState<string | null>(null);
@@ -411,8 +488,8 @@ function MediaPanel({ initial, brand, canEdit, selectedScene, onUse }: { initial
             <p className="text-ink-muted">This project has no brand profile.</p>
           )}
         </TabsContent>
-        <TabsContent value="audio" className="pt-3 text-xs text-ink-muted">
-          Renders keep each clip&apos;s own sound; brand cards are silent. Music and recorded voice-over are not part of the renderer yet, so voiceover lines in scenes are script notes only.
+        <TabsContent value="audio" className="min-h-0 flex-1 overflow-y-auto pt-3">
+          {audio}
         </TabsContent>
       </Tabs>
     </aside>
@@ -578,7 +655,7 @@ function Versions({ versions, currentId, latestId, canEdit, dirty, onView, onRes
 
 /* ---- Timeline ----------------------------------------------------------- */
 
-function Timeline({ scenes, starts, total, time, selected, thumbs, onSeek, onSelect }: { scenes: Scene[]; starts: number[]; total: number; time: number; selected: number | null; thumbs: Record<string, string | null>; onSeek: (t: number) => void; onSelect: (i: number) => void }) {
+function Timeline({ scenes, starts, total, time, selected, thumbs, music, cues, onSeek, onSelect }: { scenes: Scene[]; starts: number[]; total: number; time: number; selected: number | null; thumbs: Record<string, string | null>; music: { info: MusicInfo | null; start: number; title: string } | null; cues: ReturnType<typeof timelineCues> | null; onSeek: (t: number) => void; onSelect: (i: number) => void }) {
   const lane = useRef<HTMLDivElement>(null);
   const pct = (t: number) => `${total ? (t / total) * 100 : 0}%`;
   const timeAt = (x: number) => {
@@ -589,12 +666,14 @@ function Timeline({ scenes, starts, total, time, selected, thumbs, onSeek, onSel
     <section aria-label="Timeline" className="mx-2 mb-2 flex flex-col gap-2 rounded-xl bg-surface px-3.5 pt-2.5 pb-3.5">
       <div className="flex items-center justify-between gap-2">
         <span className="rounded-[8px] bg-surface-muted px-3 py-1.5 font-semibold">Timeline</span>
-        <span className="text-[11px] text-ink-muted">Split, trim inside clips, captions and music aren&apos;t available yet</span>
+        <span className="text-[11px] text-ink-muted">Splitting and trimming inside clips aren&apos;t available yet</span>
       </div>
       <div className="flex gap-2">
         <div className="flex w-16 shrink-0 flex-col gap-1.5 pt-6 text-[11px] text-ink-muted">
           <span className="flex h-12 items-center">Video</span>
           <span className="flex h-6 items-center">Text</span>
+          {cues ? <span className="flex h-6 items-center">Captions</span> : null}
+          {music ? <span className="flex h-7 items-center">Music</span> : null}
         </div>
         <div
           ref={lane}
@@ -629,6 +708,16 @@ function Timeline({ scenes, starts, total, time, selected, thumbs, onSeek, onSel
               </span>
             ))}
           </div>
+          {cues ? (
+            <div className="mt-1.5">
+              <CaptionLane cues={cues} total={total} />
+            </div>
+          ) : null}
+          {music ? (
+            <div className="mt-1.5">
+              <MusicLane info={music.info} start={music.start} total={total} title={music.title} />
+            </div>
+          ) : null}
           {total ? (
             <span
               role="slider"

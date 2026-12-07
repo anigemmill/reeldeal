@@ -24,6 +24,7 @@ export const UPLOAD_TYPES: Record<string, { ext: string; kind: "video" | "image"
   "audio/mpeg": { ext: "mp3", kind: "audio", maxBytes: 5e8 },
   "audio/wav": { ext: "wav", kind: "audio", maxBytes: 5e8 },
   "audio/aac": { ext: "aac", kind: "audio", maxBytes: 5e8 },
+  "audio/mp4": { ext: "m4a", kind: "audio", maxBytes: 5e8 },
 };
 
 const RATIOS: Record<string, number> = { "9:16": 9 / 16, "1:1": 1, "16:9": 16 / 9, "4:5": 4 / 5 };
@@ -312,7 +313,6 @@ export async function requestAnalysis(ctx: Ctx, id: string) {
   requireScope(ctx.principal, "mcp:write");
   requireRole(ctx.principal, "editor");
   const m = await loadMedia(ctx, id); // ownership check in user context
-  if (m.kind === "audio") throw invalid("Analysis supports video and image files");
   if (m.status === "awaiting_upload") throw invalid("Finish the upload first (complete_media_upload)");
   if (!(await mediaToolsAvailable(ctx.media))) throw unavailable("Media analysis is not available on this server (FFmpeg is not installed).");
   if (!(await ctx.storage.head(m.storage_key))) throw invalid("The original file is missing from storage");
@@ -325,7 +325,8 @@ export async function requestAnalysis(ctx: Ctx, id: string) {
       "select coalesce(-sum(amount), 0)::int as s from public.credit_transactions where org_id = $1 and wallet = 'analysis' and kind = 'charge' and period = $2",
       [ctx.principal.orgId, currentPeriod()],
     );
-    const needed = Math.ceil(num(m.duration_seconds) ?? 0);
+    // Only footage counts against the allowance; images and music beds are not charged.
+    const needed = m.kind === "video" ? Math.ceil(num(m.duration_seconds) ?? 0) : 0;
     if (allowanceSeconds && used.s + needed > allowanceSeconds) {
       throw new AppError("insufficient_credits", "Your plan's media analysis allowance for this month is used up.", { allowance_minutes: allowanceSeconds / 60, used_minutes: Math.round(used.s / 60) });
     }
