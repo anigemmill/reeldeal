@@ -1,6 +1,6 @@
 "use client";
 
-import { Clapperboard, Download, FolderOpen, Home, LayoutGrid, LayoutTemplate, LogOut, Plus, Settings, Shield, Sparkles } from "lucide-react";
+import { Clapperboard, Download, FolderOpen, Home, LayoutGrid, LayoutTemplate, LogOut, Plus, Settings, Shield, Sparkles, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
@@ -16,16 +16,16 @@ import { cn } from "@/lib/utils";
   App sidebar (design/app/AppNav.dc.html). Destinations that are not built yet
   are shown as "Soon" and are not links, so nothing pretends to work.
 */
-const NAV = [
+const NAV: { label: string; href?: string; icon: LucideIcon }[] = [
   { label: "Home", href: "/dashboard", icon: Home },
   { label: "Autopilot", href: "/autopilot", icon: Sparkles },
   { label: "Studio", href: "/studio", icon: Clapperboard },
   { label: "Library", href: "/library", icon: LayoutGrid },
   { label: "Projects", href: "/projects", icon: FolderOpen },
   { label: "Brands", href: "/brands", icon: Shield },
-  { label: "Templates", icon: LayoutTemplate },
+  { label: "Templates", href: "/templates", icon: LayoutTemplate },
   { label: "Exports", href: "/exports", icon: Download },
-] as const;
+];
 
 const meterFill = ["bg-primary", "bg-primary/70", "bg-primary/45"];
 
@@ -96,7 +96,8 @@ export function AppNav({ className, nav }: { className?: string; nav?: NavData }
       <ul className="flex flex-col gap-0.5">
         {NAV.map((item) => {
           const Icon = item.icon;
-          if (!("href" in item)) {
+          const href = item.href;
+          if (!href) {
             return (
               <li key={item.label}>
                 <span aria-disabled="true" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-ink-muted">
@@ -107,11 +108,11 @@ export function AppNav({ className, nav }: { className?: string; nav?: NavData }
               </li>
             );
           }
-          const current = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const current = pathname === href || pathname.startsWith(`${href}/`);
           return (
             <li key={item.label}>
               <Link
-                href={item.href}
+                href={href}
                 aria-current={current ? "page" : undefined}
                 className={cn(
                   "flex items-center gap-3 rounded-[10px] px-3 py-2.5 transition-colors",

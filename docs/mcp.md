@@ -196,6 +196,7 @@ Analysis (`analyse_media`) uses the plan's analysis allowance, counted in second
 | C. Media | `search_media`, `get_media_details`, `create_media_upload`, `complete_media_upload`, `analyse_media`, `get_media_analysis` |
 | D. Projects and creative | `list_projects`, `get_project`, `create_project`, `create_video_brief`\*, `generate_video_concepts`\*, `generate_storyboard`\*, `submit_storyboard` (with optional `soundtrack` and `captions`), `beat_sync_storyboard` |
 | D2. Captions | `get_captions_status`, `request_captions`\* (speech-to-text, needs transcription consent), `add_captions`, `get_transcript` |
+| D3. Templates | `list_templates`, `get_template` (fields, scenes and library coverage), `apply_template` (fills from the library and saves a storyboard; no AI, not charged). `generate_storyboard` also takes `template_id` and `template_values` |
 | E. Render and export | `create_video`, `get_render_status`, `list_exports`, `get_export`, `retry_render` |
 
 \* Listed only when an AI provider is configured.

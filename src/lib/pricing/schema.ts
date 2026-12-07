@@ -25,6 +25,8 @@ const planSchema = z.strictObject({
   analysisMinutes: count.optional(),
   brandProfiles: count.optional(),
   users: count.optional(),
+  /** Which built-in templates the plan can use: "basic" only, or "standard" (basic and standard). */
+  templateTier: z.enum(["basic", "standard"]).optional(),
   features: z.array(z.string().min(1)).min(1),
 });
 

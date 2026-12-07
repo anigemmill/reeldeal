@@ -1,6 +1,7 @@
 # Plan: ready-to-use templates, including trend-based ones
 
-Status: **plan, not built** (7 Dec 2026). Asked for by the owner: "templates ready to use based off
+Status: **T1 built** (7 Dec 2026): the engine, 20 evergreen templates, the gallery and MCP tools
+(see "Built in T1" below). T2–T4 are still plans. Asked for by the owner: "templates ready to use based off
 trending social media videos as well as just general trends". Background: `docs/competitors/templify.md`
 (Templify's main pull is 1,000+ templates). Pricing already sells templates (Free "Basic", Starter
 "Standard", Creator 5 custom, Business and up unlimited custom), so this also closes a
@@ -95,9 +96,35 @@ The second needs a small render option: skip the music mix and say so on the exp
 - Staff-only admin: draft, preview, publish, retire, with the AI drafting helper.
 - Designs needed: none of this is in `design/` yet. Brief the designer before building screens.
 
+## Built in T1
+
+- **Where templates live:** in code, not the database (`src/lib/templates/catalogue.ts`,
+  validated by `catalogue.test.ts`). They are Reeldeal's own, change with releases, and need no
+  migration. Customer-made templates (T3) will need a table.
+- **Format:** `src/lib/templates/schema.ts`. Slots carry the footage wanted (words and keywords),
+  a text pattern with `{fields}` and a fallback for optional ones, length and transition. Every
+  text is checked to fit 80 characters with each field at its maximum.
+- **Footage matching** (`src/server/templates/match.ts`): tags, AI tags, titles, descriptions and
+  AI scene descriptions against each slot's keywords, plus orientation, quality and "in this
+  project". Shots are "found", "stand-in" (best unused clip, flagged) or "needs footage" (left
+  empty). Two scenes never use the same seconds of a clip.
+- **Applying** (`src/server/services/templates.ts`): a new project or a new version of an existing
+  one; required fields must be filled (business name and call to action are prefilled); music
+  already on the project is kept and the cuts are synced to it on the template's grid; existing
+  captions take the template's style. No AI and no charge.
+- **AI option:** `generate_storyboard` with `template_id` gives the AI writer the recipe, for
+  text in the brand's voice (normal AI rules: no invented facts).
+- **Plans:** `templateTier` per plan in `config/pricing.json`. Free: the 6 basic templates; paid
+  plans: all 20.
+- **Previews:** cards draw each template's scenes to length instead of a sample video, until
+  there is licensed sample footage (owner item 4).
+- **Not recorded yet:** which template a storyboard came from (it needs a column; add with T3,
+  when it's useful for "what's working").
+- **No design file** for the gallery: built from the app's existing patterns. Worth a design pass.
+
 ## Phases
 
-1. **T1 engine + evergreen set.** Template schema, apply-to-project with footage matching, MCP tools,
+1. **T1 engine + evergreen set (built).** Template schema, apply-to-project with footage matching, MCP tools,
    about 20 evergreen tourism and hospitality templates, gallery. No trend data needed.
 2. **T2 trend drops.** Admin tool, AI drafting helper, Trending label and auto-retire, "export
    without music" option, the first curated drop.

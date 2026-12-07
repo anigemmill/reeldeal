@@ -13,6 +13,7 @@ const PRIVATE = [
   "/library",
   "/projects",
   "/brands",
+  "/templates",
   "/exports",
   "/settings",
   "/studio",

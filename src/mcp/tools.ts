@@ -10,6 +10,7 @@ import { createVideo, getExport, getRenderStatus, listExports, retryRender } fro
 import { getUsage } from "@/server/services/usage";
 import { addCaptions, AddCaptionsInput, beatSyncScenes, BeatSyncInput, CaptionsInput, captionsStatus, CaptionsRequest, getTranscript, requestTranscription, SoundtrackInput } from "@/server/services/audio";
 import { getMyWorkspace } from "@/server/services/workspace";
+import { applyTemplate, ApplyTemplateInput, listTemplates, ListTemplatesInput, templateDetails, TemplateDetailsInput } from "@/server/services/templates";
 
 /*
   MCP tool registry. Every tool is a thin adapter over the platform service layer
@@ -288,6 +289,8 @@ export const TOOLS: ToolDef[] = [
       base_storyboard_id: id("Storyboard").optional().describe("Revise this existing storyboard according to direction, keeping the rest (saved as a new version)"),
       format: z.enum(FORMATS).optional(),
       duration_seconds: z.number().int().min(5).max(300).optional(),
+      template_id: z.string().max(60).optional().describe("Follow one of Reeldeal's templates (list_templates). The AI writes the text from the brand and footage; use apply_template instead for a quick fill with no AI"),
+      template_values: z.record(z.string(), z.string().max(200)).optional().describe("Values for the template's fields that the user has given (see get_template)"),
     }),
     output: loose({ storyboard_id: z.string(), version: z.number(), scenes: z.array(z.record(z.string(), z.unknown())), warnings: z.array(z.string()) }),
     annotations: WRITE,
@@ -368,6 +371,41 @@ export const TOOLS: ToolDef[] = [
     output: loose({ media_id: z.string(), text: z.string() }),
     annotations: READ,
     run: (ctx, a) => getTranscript(ctx, a.media_id),
+  }),
+
+  /* ---------------- D3. Templates ---------------- */
+  tool({
+    name: "list_templates",
+    title: "List templates",
+    description:
+      "Reeldeal's ready-made video templates: proven short-video formats for tourism and hospitality (POV arrival, 3 things to do, room reveal, menu reveal, seasonal promo…). Filter by industry (accommodation, activities, food, attractions, events), goal (awareness, bookings, seasonal, engagement), format or a search word. `available` is false for templates the workspace's plan doesn't include. Next: get_template to see what one needs and how well the library covers it.",
+    scope: "mcp:read",
+    input: ListTemplatesInput,
+    output: loose({ templates: z.array(loose({ id: z.string(), name: z.string(), available: z.boolean() })) }),
+    annotations: READ,
+    run: (ctx, a) => listTemplates(ctx, a),
+  }),
+  tool({
+    name: "get_template",
+    title: "Template details",
+    description:
+      "One template in full: its scenes (what footage each wants and the on-screen text pattern), the fields to fill in (ask the user for required ones; never invent offers, reviews or facts), values prefilled from the workspace, and a preview of which of the workspace's clips would fill each shot (good match, stand-in, or missing). Saves nothing.",
+    scope: "mcp:read",
+    input: TemplateDetailsInput,
+    output: loose({ template: loose({ id: z.string(), fields: z.array(z.unknown()), slots: z.array(z.unknown()) }), prefill: z.record(z.string(), z.string()), library: loose({ missing: z.number() }) }),
+    annotations: READ,
+    run: (ctx, a) => templateDetails(ctx, a),
+  }),
+  tool({
+    name: "apply_template",
+    title: "Make a storyboard from a template",
+    description:
+      "Fill a template with the workspace's own analysed footage and the field values, and save it as a new storyboard version: in an existing project (project_id) or a new one (project_name, brand_id). No AI and no charge. Shots with no suitable footage are left as 'Needs footage' scenes and reported. If the project has music, cuts are synced to its beat. Next: review with the user, then create_video.",
+    scope: "mcp:write",
+    input: ApplyTemplateInput,
+    output: loose({ storyboard_id: z.string(), version: z.number(), project_id: z.string(), renderable: z.boolean(), scenes: z.array(z.record(z.string(), z.unknown())), notes: z.array(z.string()) }),
+    annotations: WRITE,
+    run: (ctx, a) => applyTemplate(ctx, a),
   }),
 
   /* ---------------- E. Video creation and rendering ---------------- */

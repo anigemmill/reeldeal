@@ -9,40 +9,41 @@
       "id": "free", "name": "Free", "priceMonthly": 0, "priceAnnual": 0,
       "tagline": "For people wanting to try the platform.",
       "videoCredits": { "amount": 2, "period": "once" },
-      "storageGB": 5, "analysisMinutes": 30, "brandProfiles": 1, "users": 1,
+      "storageGB": 5, "analysisMinutes": 30, "brandProfiles": 1, "users": 1, "templateTier": "basic",
       "features": ["Basic templates", "Watermarked exports"]
     },
     {
       "id": "starter", "name": "Starter", "priceMonthly": 49, "priceAnnual": 490,
       "tagline": "For small businesses and independent operators.",
       "videoCredits": { "amount": 5, "period": "month" },
-      "storageGB": 100, "analysisMinutes": 120, "brandProfiles": 1, "users": 1,
+      "storageGB": 100, "analysisMinutes": 120, "brandProfiles": 1, "users": 1, "templateTier": "standard",
       "features": ["Autopilot", "Basic Studio editing", "Standard templates", "1080p watermark-free exports"]
     },
     {
       "id": "creator", "name": "Creator", "priceMonthly": 119, "priceAnnual": 1190,
       "tagline": "For businesses regularly producing social content.",
       "videoCredits": { "amount": 20, "period": "month" },
-      "storageGB": 500, "analysisMinutes": 600, "brandProfiles": 3, "users": 2,
+      "storageGB": 500, "analysisMinutes": 600, "brandProfiles": 3, "users": 2, "templateTier": "standard",
       "features": ["Full Autopilot and Studio", "Conversational editing", "Batch video production", "Custom templates", "Multilingual captions", "1080p exports"]
     },
     {
       "id": "business", "name": "Business", "priceMonthly": 249, "priceAnnual": 2490,
       "tagline": "For marketing teams and established businesses.",
       "videoCredits": { "amount": 60, "period": "month" },
-      "storageGB": 2000, "analysisMinutes": 1800, "brandProfiles": 10, "users": 5,
+      "storageGB": 2000, "analysisMinutes": 1800, "brandProfiles": 10, "users": 5, "templateTier": "standard",
       "features": ["Advanced brand intelligence", "Advanced editing and colour tools", "Paid advertising variations", "Multilingual voiceovers and captions", "Team collaboration and approvals", "4K export allowance", "Priority processing"]
     },
     {
       "id": "agency", "name": "Agency", "priceMonthly": 499, "priceAnnual": 4990,
       "tagline": "For agencies, multi-brand operators and production teams.",
       "videoCredits": { "amount": 150, "period": "month" },
-      "storageGB": 5000, "analysisMinutes": 4500, "brandProfiles": 25, "users": 10,
+      "storageGB": 5000, "analysisMinutes": 4500, "brandProfiles": 25, "users": 10, "templateTier": "standard",
       "features": ["Client workspaces", "Shared media libraries", "Custom branded templates", "Batch campaign production", "Advanced approval workflows", "4K export allowance", "Priority support"]
     },
     {
       "id": "enterprise", "name": "Enterprise", "priceMonthly": null, "priceAnnual": null,
       "tagline": "For large organisations and multi-site businesses.",
+      "templateTier": "standard",
       "videoCredits": { "amount": null, "period": "month" },
       "features": ["Custom video allowances", "Custom storage and processing", "Flexible brands and users", "Advanced permissions and governance", "API and integrations", "Dedicated onboarding", "Custom support arrangements", "Service-level agreements"]
     }

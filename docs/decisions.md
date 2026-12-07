@@ -402,3 +402,18 @@ How it is wired: `docs/app.md`. Decisions:
   footage moves to the top when they're on.
 - **Needs owner approval:** migration `20261207000001_music_captions` (additive), and a Privacy
   Policy line about transcription.
+
+## Templates, phase T1 (2026-12-07)
+
+- **Templates are recipes filled from the customer's own footage**, not fixed designs. Applying one
+  saves an ordinary storyboard version, edited in Studio like any other. Plan: `docs/templates-plan.md`.
+- **Reeldeal's templates live in code** (`src/lib/templates/catalogue.ts`), so there is no migration
+  for T1. Customer-made templates (T3) will need a table.
+- **No invented footage or facts:** shots with no match are left as "Needs footage"; stand-ins are
+  flagged; offers, reviews and names come only from what the customer types (reviews word for word).
+- **Applying a template is free and uses no AI.** The AI option (`generate_storyboard` with
+  `template_id`) follows the normal AI rules.
+- **Free gets 6 basic templates, paid plans all 20** (`templateTier` in `config/pricing.json`, matching
+  "Basic templates" and "Standard templates" on the pricing page).
+- **Cards show the template's structure, not sample video**, until Reeldeal has sample footage it
+  owns or licenses.
