@@ -1,5 +1,6 @@
 import { AppError } from "../errors";
-import { strictJsonSchema, type AiProvider, type GenerateRequest } from "./provider";
+import { readFile } from "node:fs/promises";
+import { strictJsonSchema, type AiProvider, type GenerateRequest, type TranscribeRequest } from "./provider";
 
 /*
   OpenAI via the Chat Completions API with strict JSON-schema structured outputs
@@ -7,7 +8,7 @@ import { strictJsonSchema, type AiProvider, type GenerateRequest } from "./provi
   rate limits (429, honouring Retry-After) and transient 5xx with bounded retries.
   Errors returned to users are generic; provider responses and keys are never echoed.
 */
-export type OpenAiConfig = { apiKey: string; baseUrl?: string; model: string; timeoutMs: number; maxRetries?: number; fetch?: typeof fetch };
+export type OpenAiConfig = { apiKey: string; baseUrl?: string; model: string; transcribeModel?: string; timeoutMs: number; maxRetries?: number; fetch?: typeof fetch };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -16,9 +17,46 @@ export function createOpenAiProvider(cfg: OpenAiConfig): AiProvider {
   const doFetch = cfg.fetch ?? fetch;
   const maxRetries = cfg.maxRetries ?? 2;
 
+  const transcribeModel = cfg.transcribeModel ?? "whisper-1";
+
   return {
     name: "openai",
     model: cfg.model,
+    /** Audio transcription with word timestamps (verbose_json). The audio is sent, never stored by us beyond the transcript. */
+    async transcribe(req: TranscribeRequest) {
+      const bytes = await readFile(req.path);
+      for (let attempt = 0; ; attempt++) {
+        const form = new FormData();
+        form.append("file", new Blob([bytes], { type: "audio/mpeg" }), req.filename);
+        form.append("model", transcribeModel);
+        form.append("response_format", "verbose_json");
+        form.append("timestamp_granularities[]", "word");
+        if (req.language) form.append("language", req.language);
+        let res: Response;
+        try {
+          res = await doFetch(`${base}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${cfg.apiKey}` }, body: form, signal: AbortSignal.timeout(Math.max(cfg.timeoutMs, 120_000)) });
+        } catch {
+          if (attempt < maxRetries) {
+            await sleep(1000 * 2 ** attempt);
+            continue;
+          }
+          throw new AppError("provider_error", "Could not reach the speech-to-text service. Please try again.");
+        }
+        if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
+          await sleep(1500 * 2 ** attempt);
+          continue;
+        }
+        if (res.status === 401 || res.status === 403) throw new AppError("capability_unavailable", "Speech-to-text is not available: the platform's AI credentials were rejected.");
+        if (!res.ok) throw new AppError("provider_error", "The speech-to-text service rejected the audio.");
+        const j = (await res.json()) as { text?: string; language?: string; words?: { word: string; start: number; end: number }[] };
+        return {
+          text: (j.text ?? "").trim(),
+          language: j.language ?? null,
+          words: (j.words ?? []).filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end)).map((w) => ({ start: w.start, end: w.end, text: w.word.trim() })),
+          model: transcribeModel,
+        };
+      }
+    },
     async generate<T>(req: GenerateRequest<T>) {
       const userContent = req.images?.length
         ? [{ type: "text", text: req.user }, ...req.images.map((url) => ({ type: "image_url", image_url: { url, detail: "low" } }))]

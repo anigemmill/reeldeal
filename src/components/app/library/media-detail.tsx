@@ -129,7 +129,7 @@ export function MediaDetail({ mediaId, canEdit, uploadingHere, onClose, onAnalys
                       <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden /> {a.job.error?.message ?? "Analysis failed."}
                     </p>
                   ) : (
-                    <p className="text-sm text-ink-muted">{d.kind === "audio" ? "Audio files are not analysed." : "Not analysed yet."}</p>
+                    <p className="text-sm text-ink-muted">Not analysed yet.</p>
                   )}
                 </section>
 
@@ -174,7 +174,16 @@ function Meta({ k, v }: { k: string; v: string }) {
   );
 }
 
-function AnalysisResult({ analysis }: { analysis: { analysed_at: string | null; quality: Record<string, unknown>; scenes: { start: number; end: number; thumbnail_url?: string; description?: string }[]; ai: { status?: string; reason?: string } & Record<string, unknown> } }) {
+function AnalysisResult({ analysis }: { analysis: { analysed_at: string | null; technical?: Record<string, unknown>; quality: Record<string, unknown>; scenes: { start: number; end: number; thumbnail_url?: string; description?: string }[]; ai: { status?: string; reason?: string } & Record<string, unknown> } }) {
+  const rhythm = (analysis.technical as { rhythm?: { bpm: number; beats: number[]; confidence: number } } | undefined)?.rhythm;
+  if (rhythm) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <p>{rhythm.confidence >= 0.25 && rhythm.bpm ? `${Math.round(rhythm.bpm)} BPM · ${rhythm.beats.length} beats found` : "No steady beat found, so beat sync will leave cuts where they are."}</p>
+        <p className="text-ink-muted">Analysed {relativeTime(analysis.analysed_at)}. Use it as music in Studio (Audio tab).</p>
+      </div>
+    );
+  }
   const q = analysis.quality as { score?: number; resolution?: string; exposure?: string; black_frames_seconds?: number; audio?: { silent: boolean | null; mean_volume_db: number | null } | null };
   const checks = [
     q.resolution ? `Resolution: ${q.resolution}` : null,

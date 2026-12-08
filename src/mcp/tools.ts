@@ -8,7 +8,10 @@ import { getPlatformStatus } from "@/server/services/platform";
 import { createProject, FORMATS, getProject, listProjects, SceneInput, submitStoryboard } from "@/server/services/projects";
 import { createVideo, getExport, getRenderStatus, listExports, retryRender } from "@/server/services/render";
 import { getUsage } from "@/server/services/usage";
+import { addCaptions, AddCaptionsInput, beatSyncScenes, BeatSyncInput, CaptionsInput, captionsStatus, CaptionsRequest, getTranscript, requestTranscription, SoundtrackInput } from "@/server/services/audio";
 import { getMyWorkspace } from "@/server/services/workspace";
+import { archiveCustomTemplate, restoreCustomTemplate, SaveAsTemplateInput, saveStoryboardAsTemplate } from "@/server/services/custom-templates";
+import { applyTemplate, ApplyTemplateInput, listTemplates, ListTemplatesInput, templateDetails, TemplateDetailsInput } from "@/server/services/templates";
 
 /*
   MCP tool registry. Every tool is a thin adapter over the platform service layer
@@ -188,7 +191,7 @@ export const TOOLS: ToolDef[] = [
     name: "analyse_media",
     title: "Analyse footage",
     description:
-      "Queue a background analysis. Videos: duration, dimensions, scene changes with keyframes, and technical quality; AI descriptions and tags only if the workspace has consented to AI media analysis. Images: dimensions and a thumbnail. Uses the plan's analysis minutes. Returns a job; poll get_media_analysis or get_render_status with the job id. Asking again while one is running returns the same job.",
+      "Queue a background analysis. Videos: duration, dimensions, scene changes with keyframes, and technical quality; AI descriptions and tags only if the workspace has consented to AI media analysis. Images: dimensions and a thumbnail. Audio (music): tempo, beat times and a waveform, for music beds and beat sync. Videos use the plan's analysis minutes. Returns a job; poll get_media_analysis or get_render_status with the job id. Asking again while one is running returns the same job.",
     scope: "mcp:write",
     input: z.object({ media_id: id("Media asset") }),
     output: jobOutput,
@@ -287,6 +290,8 @@ export const TOOLS: ToolDef[] = [
       base_storyboard_id: id("Storyboard").optional().describe("Revise this existing storyboard according to direction, keeping the rest (saved as a new version)"),
       format: z.enum(FORMATS).optional(),
       duration_seconds: z.number().int().min(5).max(300).optional(),
+      template_id: z.string().max(60).optional().describe("Follow one of Reeldeal's templates (list_templates). The AI writes the text from the brand and footage; use apply_template instead for a quick fill with no AI"),
+      template_values: z.record(z.string(), z.string().max(200)).optional().describe("Values for the template's fields that the user has given (see get_template)"),
     }),
     output: loose({ storyboard_id: z.string(), version: z.number(), scenes: z.array(z.record(z.string(), z.unknown())), warnings: z.array(z.string()) }),
     annotations: WRITE,
@@ -300,10 +305,130 @@ export const TOOLS: ToolDef[] = [
     description:
       "Save a storyboard you have written (for example with the user) as a new version of a project's storyboard. Each scene: duration_seconds, optional asset_id (footage from search_media) with source_in_seconds, on_screen_text (max 80 characters), voiceover, visual_description, transition (cut, dissolve, fade). Validated strictly against the real footage: unknown ids or timestamps past the end of a clip are rejected. A scene without footage becomes a brand-colour title card and needs on_screen_text.",
     scope: "mcp:write",
-    input: z.object({ project_id: id("Project"), title: z.string().min(1).max(160), format: z.enum(FORMATS), scenes: z.array(SceneInput).min(1).max(30) }),
+    input: z.object({
+      project_id: id("Project"),
+      title: z.string().min(1).max(160),
+      format: z.enum(FORMATS),
+      scenes: z.array(SceneInput).min(1).max(30),
+      soundtrack: SoundtrackInput.nullable()
+        .optional()
+        .describe("Music bed: an analysed audio file from the workspace's library (search_media with kind audio). rights_confirmed must be true, and only after the user has confirmed they have the rights to use the track. Omit to keep the current music; null removes it."),
+      captions: CaptionsInput.nullable().optional().describe("Caption settings and per-clip cues in each clip's own time. Usually managed with add_captions. Omit to keep the current captions; null removes them."),
+    }),
     output: loose({ storyboard_id: z.string(), version: z.number(), renderable: z.boolean() }),
     annotations: WRITE,
     run: (ctx, a) => submitStoryboard(ctx, a),
+  }),
+
+  tool({
+    name: "beat_sync_storyboard",
+    title: "Sync cuts to the music",
+    description:
+      "Work out new scene lengths so each cut lands on a beat of a music track (every beat, every 2nd, every 4th, or auto from the typical scene length). Never shortens on-screen text below its reading time or runs past the end of a clip. Saves nothing: pass the returned durations into submit_storyboard (with the soundtrack) to keep them.",
+    scope: "mcp:read",
+    input: BeatSyncInput,
+    output: loose({ bpm: z.number(), durations: z.array(z.number()), moved: z.number(), notes: z.array(z.string()) }),
+    annotations: READ,
+    run: (ctx, a) => beatSyncScenes(ctx, a),
+  }),
+  tool({
+    name: "get_captions_status",
+    title: "Captions status",
+    description: "For a storyboard: whether the workspace allows transcription, whether speech-to-text is available, which clips are already transcribed, and the latest transcription job.",
+    scope: "mcp:read",
+    input: CaptionsRequest,
+    output: loose({ consent: z.boolean(), available: z.boolean() }),
+    annotations: READ,
+    run: (ctx, a) => captionsStatus(ctx, a),
+  }),
+  tool({
+    name: "request_captions",
+    title: "Transcribe clips for captions",
+    description:
+      "Queue speech-to-text for the storyboard's clips that have no transcript yet. Sends each clip's sound (not its picture) to the AI provider, so it needs the workspace admin's transcription consent. Uses the plan's analysis minutes. Returns status 'ready' if every clip is already transcribed, otherwise a job: poll get_render_status, then call add_captions.",
+    scope: "mcp:write",
+    input: CaptionsRequest,
+    output: loose({ status: z.string() }),
+    annotations: { ...WRITE, idempotentHint: true },
+    available: (p) => Boolean(p.ai?.transcribe),
+    run: (ctx, a) => requestTranscription(ctx, a),
+  }),
+  tool({
+    name: "add_captions",
+    title: "Add captions to a storyboard",
+    description: "Save a new storyboard version with captions turned on, built from the clips' transcripts (style: bold, boxed or minimal; position: bottom or middle). Cues already edited in the storyboard are kept. The render burns them in.",
+    scope: "mcp:write",
+    input: AddCaptionsInput,
+    output: loose({ storyboard_id: z.string(), version: z.number(), cue_count: z.number() }),
+    annotations: WRITE,
+    run: (ctx, a) => addCaptions(ctx, a),
+  }),
+  tool({
+    name: "get_transcript",
+    title: "Get a clip's transcript",
+    description: "The stored speech-to-text transcript of a video clip (language, text, word count).",
+    scope: "mcp:read",
+    input: z.object({ media_id: id("Media asset") }),
+    output: loose({ media_id: z.string(), text: z.string() }),
+    annotations: READ,
+    run: (ctx, a) => getTranscript(ctx, a.media_id),
+  }),
+
+  /* ---------------- D3. Templates ---------------- */
+  tool({
+    name: "list_templates",
+    title: "List templates",
+    description:
+      "Ready-made video templates: the workspace's own (kind \"custom\", listed first; \"custom.brand_name\" set when locked to one brand), Reeldeal's trending formats (kind \"trend\", with the date they leave the gallery), and proven short-video formats for tourism and hospitality (POV arrival, 3 things to do, room reveal, menu reveal, seasonal promo…). Filter by industry (accommodation, activities, food, attractions, events), goal (awareness, bookings, seasonal, engagement), format or a search word. `available` is false for templates the workspace's plan doesn't include. Next: get_template to see what one needs and how well the library covers it.",
+    scope: "mcp:read",
+    input: ListTemplatesInput,
+    output: loose({ templates: z.array(loose({ id: z.string(), name: z.string(), available: z.boolean() })) }),
+    annotations: READ,
+    run: (ctx, a) => listTemplates(ctx, a),
+  }),
+  tool({
+    name: "get_template",
+    title: "Template details",
+    description:
+      "One template in full: its scenes (what footage each wants and the on-screen text pattern), the fields to fill in (ask the user for required ones; never invent offers, reviews or facts), values prefilled from the workspace, and a preview of which of the workspace's clips would fill each shot (good match, stand-in, or missing). Saves nothing.",
+    scope: "mcp:read",
+    input: TemplateDetailsInput,
+    output: loose({ template: loose({ id: z.string(), fields: z.array(z.unknown()), slots: z.array(z.unknown()) }), prefill: z.record(z.string(), z.string()), library: loose({ missing: z.number() }) }),
+    annotations: READ,
+    run: (ctx, a) => templateDetails(ctx, a),
+  }),
+  tool({
+    name: "apply_template",
+    title: "Make a storyboard from a template",
+    description:
+      "Fill a template with the workspace's own analysed footage and the field values, and save it as a new storyboard version: in an existing project (project_id) or a new one (project_name, brand_id). No AI and no charge. Shots with no suitable footage are left as 'Needs footage' scenes and reported. If the project has music, cuts are synced to its beat. Next: review with the user, then create_video.",
+    scope: "mcp:write",
+    input: ApplyTemplateInput,
+    output: loose({ storyboard_id: z.string(), version: z.number(), project_id: z.string(), renderable: z.boolean(), scenes: z.array(z.record(z.string(), z.unknown())), notes: z.array(z.string()) }),
+    annotations: WRITE,
+    run: (ctx, a) => applyTemplate(ctx, a),
+  }),
+  tool({
+    name: "save_as_template",
+    title: "Save a storyboard as a template",
+    description:
+      "Save one of the project's storyboards (default: the latest) as the workspace's own template, so the same structure can be reused: each scene's footage wanted (from the clip's analysis), timing, text and transitions; the business name in the text becomes a field. Creator plan and up (the plan sets how many; returns a conflict when full: suggest archiving one). lock_to_brand ties it to the project's brand (Business plan and up). No AI and no charge. Next: apply_template with the returned id. Requires editor role.",
+    scope: "mcp:write",
+    input: SaveAsTemplateInput,
+    output: loose({ id: z.string(), name: z.string(), version: z.number(), notes: z.array(z.string()) }),
+    annotations: WRITE,
+    run: (ctx, a) => saveStoryboardAsTemplate(ctx, a),
+  }),
+  tool({
+    name: "archive_template",
+    title: "Archive or restore a custom template",
+    description:
+      "Take one of the workspace's own templates (id from list_templates, starting \"custom-\") out of the gallery, freeing a place in the plan's allowance, or bring it back with restore: true. Projects made from it are not affected. Requires editor role.",
+    scope: "mcp:write",
+    input: z.object({ template_id: z.string().max(60), restore: z.boolean().default(false) }),
+    output: loose({ id: z.string(), status: z.string() }),
+    annotations: WRITE,
+    run: (ctx, a) => (a.restore ? restoreCustomTemplate(ctx, a.template_id) : archiveCustomTemplate(ctx, a.template_id)),
   }),
 
   /* ---------------- E. Video creation and rendering ---------------- */
@@ -319,6 +444,7 @@ export const TOOLS: ToolDef[] = [
       formats: z.array(z.enum(FORMATS)).min(1).max(4).optional().describe("Defaults to the project's formats; each extra format costs 1 credit"),
       confirm: z.boolean().optional().describe("Set true only after the user has agreed to the quoted cost"),
       quote_token: z.string().max(2000).optional(),
+      without_music: z.boolean().optional().describe("Leave the storyboard's music out of this export, e.g. so the user can add a sound the platform licenses when posting (trend templates). Pass the same value when confirming"),
     }),
     output: loose({ status: z.enum(["confirmation_required", "queued"]), message: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

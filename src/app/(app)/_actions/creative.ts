@@ -4,6 +4,7 @@ import { withCtx } from "@/server/app/result";
 import { createVideoBrief, generateStoryboard, generateVideoConcepts } from "@/server/services/creative";
 import { mediaThumbnails } from "@/server/services/media";
 import { createProject, getProject, submitStoryboard, type FORMATS, type SceneInput } from "@/server/services/projects";
+import type { CaptionsInput, SoundtrackInput } from "@/server/services/audio";
 
 /*
   Creative workflow for Autopilot and Studio: the same shared creative and project
@@ -43,7 +44,7 @@ export async function writeStoryboard(input: { project_id: string; brief_id?: st
   return withCtx((ctx) => generateStoryboard(ctx, input));
 }
 
-export async function saveScenes(input: { project_id: string; title: string; format: Format; scenes: SceneInput[] }) {
+export async function saveScenes(input: { project_id: string; title: string; format: Format; scenes: SceneInput[]; soundtrack?: SoundtrackInput | null; captions?: CaptionsInput | null }) {
   return withCtx((ctx) => submitStoryboard(ctx, input));
 }
 

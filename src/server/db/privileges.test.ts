@@ -48,6 +48,16 @@ describe("RLS and privileges", () => {
     expect(rows).toEqual([]);
   });
 
+  it("keeps the staff list private and template versions immutable", async () => {
+    const has = async (t: string, priv: string) => (await sys<{ ok: boolean }>("select has_table_privilege('authenticated', $1, $2) as ok", [`public.${t}`, priv]))[0].ok;
+    for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await has("platform_staff", priv), `${priv} on platform_staff`).toBe(false);
+    for (const t of ["templates", "template_versions"]) expect(await has(t, "DELETE"), `DELETE on ${t}`).toBe(false);
+    expect(await has("template_versions", "UPDATE")).toBe(false);
+    // Not staff: can't create a template, even though the column grant exists (RLS).
+    expect(await denied(d.ids.aroha, "insert into public.templates (id) values ('sneaky')")).toMatch(/row-level security/);
+    expect(await denied(d.ids.aroha, "select * from public.platform_staff")).toMatch(/permission denied/);
+  });
+
   it("keeps server-owned tables and columns out of users' reach", async () => {
     const can = async (table: string, column: string, priv: string) =>
       (await sys<{ ok: boolean }>("select has_column_privilege('authenticated', $1, $2, $3) as ok", [`public.${table}`, column, priv]))[0].ok;

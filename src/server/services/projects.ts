@@ -4,6 +4,8 @@ import { requireRole, requireScope } from "../auth/principal";
 import type { Sql } from "../db/types";
 import { AppError, invalid, notFound, toAppError, parseInput } from "../errors";
 import { presentJob, type JobRow } from "./jobs";
+import { CaptionsInput, latestAudioSettings, SoundtrackInput, validateCaptions, validateSoundtrack, type Soundtrack } from "./audio";
+import type { Captions } from "@/lib/audio/captions";
 
 /* Video projects and storyboards. */
 
@@ -74,8 +76,8 @@ export async function getProject(ctx: Ctx, id: string) {
     );
     const briefs = await sql.query<{ id: string; brief: Record<string, unknown>; source: string; created_at: string }>("select id, brief, source, created_at from public.video_briefs where project_id = $1 order by created_at desc limit 3", [id]);
     const [concepts] = await sql.query<{ id: string; concepts: unknown; created_at: string }>("select id, concepts, created_at from public.video_concepts where project_id = $1 order by created_at desc limit 1", [id]);
-    const boards = await sql.query<{ id: string; version: number; title: string; format: string; total_duration_seconds: string; scenes: unknown[]; source: string; created_at: string }>(
-      "select id, version, title, format, total_duration_seconds, scenes, source, created_at from public.storyboards where project_id = $1 order by version desc",
+    const boards = await sql.query<{ id: string; version: number; title: string; format: string; total_duration_seconds: string; scenes: unknown[]; source: string; created_at: string; soundtrack: Soundtrack | null; captions: Captions | null }>(
+      "select id, version, title, format, total_duration_seconds, scenes, source, created_at, soundtrack, captions from public.storyboards where project_id = $1 order by version desc",
       [id],
     );
     const jobs = await sql.query<JobRow>("select * from public.jobs where project_id = $1 and kind = 'render' order by created_at desc limit 5", [id]);
@@ -90,7 +92,7 @@ export async function getProject(ctx: Ctx, id: string) {
       latest_briefs: briefs.map((b) => ({ id: b.id, source: b.source, created_at: iso(b.created_at), brief: b.brief })),
       latest_concepts: concepts ? { id: concepts.id, created_at: iso(concepts.created_at), concepts: concepts.concepts } : null,
       storyboard: latest
-        ? { id: latest.id, version: latest.version, title: latest.title, format: latest.format, total_duration_seconds: num(latest.total_duration_seconds), source: latest.source, scenes: latest.scenes, created_at: iso(latest.created_at) }
+        ? { id: latest.id, version: latest.version, title: latest.title, format: latest.format, total_duration_seconds: num(latest.total_duration_seconds), source: latest.source, scenes: latest.scenes, soundtrack: latest.soundtrack, captions: latest.captions, created_at: iso(latest.created_at) }
         : null,
       storyboard_versions: boards.map((b) => ({ id: b.id, version: b.version, title: b.title, source: b.source, created_at: iso(b.created_at) })),
       renders: jobs.map(presentJob),
@@ -237,22 +239,33 @@ export async function validateScenes(sql: Sql, orgId: string, scenes: (SceneInpu
 
 export async function saveStoryboard(
   ctx: Ctx,
-  sb: { projectId: string; title: string; format: (typeof FORMATS)[number]; scenes: Scene[]; total: number; source: "ai" | "client"; model?: string | null; renderable: boolean; brand?: { id: string; version: number } | null },
+  sb: {
+    projectId: string; title: string; format: (typeof FORMATS)[number]; scenes: Scene[]; total: number; source: "ai" | "client"; model?: string | null; renderable: boolean; brand?: { id: string; version: number } | null;
+    /** Music and captions of this version. Leave out to keep the latest version's; null removes them. */
+    soundtrack?: Soundtrack | null;
+    captions?: Captions | null;
+  },
 ) {
   return asUser(ctx, async (sql) => {
     await loadProject(sql, ctx.principal.orgId, sb.projectId);
+    const previous = sb.soundtrack === undefined || sb.captions === undefined ? await latestAudioSettings(sql, ctx.principal.orgId, sb.projectId) : null;
+    const soundtrack = sb.soundtrack === undefined ? previous!.soundtrack : sb.soundtrack;
+    const captions = sb.captions === undefined ? previous!.captions : sb.captions;
     const [{ v }] = await sql.query<{ v: number }>("select coalesce(max(version), 0)::int + 1 as v from public.storyboards where project_id = $1", [sb.projectId]);
     const [row] = await sql.query<{ id: string; version: number; created_at: string }>(
-      `insert into public.storyboards (org_id, project_id, version, title, format, total_duration_seconds, scenes, source, model, created_by, brand_id, brand_version)
-       values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11, $12) returning id, version, created_at`,
-      [ctx.principal.orgId, sb.projectId, v, sb.title, sb.format, sb.total, JSON.stringify(sb.scenes), sb.source, sb.model ?? null, ctx.principal.userId, sb.brand?.id ?? null, sb.brand?.version ?? null],
+      `insert into public.storyboards (org_id, project_id, version, title, format, total_duration_seconds, scenes, source, model, created_by, brand_id, brand_version, soundtrack, captions)
+       values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11, $12, $13::text::jsonb, $14::text::jsonb) returning id, version, created_at`,
+      [
+        ctx.principal.orgId, sb.projectId, v, sb.title, sb.format, sb.total, JSON.stringify(sb.scenes), sb.source, sb.model ?? null, ctx.principal.userId, sb.brand?.id ?? null, sb.brand?.version ?? null,
+        soundtrack ? JSON.stringify(soundtrack) : null, captions ? JSON.stringify(captions) : null,
+      ],
     );
     await sql.query("update public.projects set status = $3 where org_id = $1 and id = $2 and status in ('draft', 'storyboarding', 'ready_to_render', 'completed')", [
       ctx.principal.orgId,
       sb.projectId,
       sb.renderable ? "ready_to_render" : "storyboarding",
     ]);
-    return { storyboard_id: row.id, version: row.version, created_at: iso(row.created_at) };
+    return { storyboard_id: row.id, version: row.version, created_at: iso(row.created_at), soundtrack, captions };
   });
 }
 
@@ -261,31 +274,48 @@ export const SubmitStoryboardInput = z.object({
   title: z.string().trim().min(1).max(160),
   format: z.enum(FORMATS),
   scenes: z.array(SceneInput).min(1).max(30),
+  /** Music bed. Leave out to keep the current music; null removes it. */
+  soundtrack: SoundtrackInput.nullable().optional(),
+  /** Caption settings and per-clip cues. Leave out to keep the current captions; null removes them. */
+  captions: CaptionsInput.nullable().optional(),
 });
 
 /** A storyboard written by the client (e.g. by the AI assistant connected over MCP), validated against real footage. */
-export async function submitStoryboard(ctx: Ctx, raw: z.infer<typeof SubmitStoryboardInput>) {
+export async function submitStoryboard(ctx: Ctx, raw: z.input<typeof SubmitStoryboardInput>) {
   requireScope(ctx.principal, "mcp:write");
   requireRole(ctx.principal, "editor");
   const i = parseInput(SubmitStoryboardInput, raw);
   const v = await asUser(ctx, async (sql) => {
     await loadProject(sql, ctx.principal.orgId, i.project_id);
-    return validateScenes(sql, ctx.principal.orgId, i.scenes, "strict");
+    const scenes = await validateScenes(sql, ctx.principal.orgId, i.scenes, "strict");
+    const soundtrack = i.soundtrack ? await validateSoundtrack(sql, ctx.principal.orgId, ctx.principal.userId, i.soundtrack) : i.soundtrack;
+    const captions = i.captions ? await validateCaptions(sql, ctx.principal.orgId, i.captions) : i.captions;
+    return { ...scenes, soundtrack, captions };
   });
-  const saved = await saveStoryboard(ctx, { projectId: i.project_id, title: i.title, format: i.format, scenes: v.scenes, total: v.total, source: "client", renderable: v.renderable });
+  const saved = await saveStoryboard(ctx, { projectId: i.project_id, title: i.title, format: i.format, scenes: v.scenes, total: v.total, source: "client", renderable: v.renderable, soundtrack: v.soundtrack, captions: v.captions });
   return { ...saved, project_id: i.project_id, title: i.title, format: i.format, total_duration_seconds: v.total, renderable: v.renderable, scenes: v.scenes, warnings: v.warnings };
 }
 
 /** One saved storyboard version of a project (versions are immutable; edits save a new one). */
 export async function getStoryboard(ctx: Ctx, projectId: string, storyboardId: string) {
   const [sb] = await asUser(ctx, (sql) =>
-    sql.query<{ id: string; version: number; title: string; format: string; total_duration_seconds: string; scenes: Scene[]; source: string; created_at: string; brand_version: number | null }>(
-      "select id, version, title, format, total_duration_seconds, scenes, source, created_at, brand_version from public.storyboards where org_id = $1 and project_id = $2 and id = $3",
+    sql.query<{ id: string; version: number; title: string; format: string; total_duration_seconds: string; scenes: Scene[]; source: string; created_at: string; brand_version: number | null; soundtrack: Soundtrack | null; captions: Captions | null }>(
+      "select id, version, title, format, total_duration_seconds, scenes, source, created_at, brand_version, soundtrack, captions from public.storyboards where org_id = $1 and project_id = $2 and id = $3",
       [ctx.principal.orgId, projectId, storyboardId],
     ),
   );
   if (!sb) throw notFound("Storyboard");
   return { ...sb, total_duration_seconds: num(sb.total_duration_seconds), created_at: iso(sb.created_at) };
+}
+
+/** Restore an old version as a NEW version: its scenes, music and captions (as stored, with their rights confirmation). */
+export async function restoreStoryboard(ctx: Ctx, projectId: string, storyboardId: string) {
+  requireScope(ctx.principal, "mcp:write");
+  requireRole(ctx.principal, "editor");
+  const sb = await getStoryboard(ctx, projectId, storyboardId);
+  const v = await asUser(ctx, (sql) => validateScenes(sql, ctx.principal.orgId, sb.scenes.map(toSceneInput), "strict"));
+  const saved = await saveStoryboard(ctx, { projectId, title: sb.title, format: sb.format as (typeof FORMATS)[number], scenes: v.scenes, total: v.total, source: "client", renderable: v.renderable, soundtrack: sb.soundtrack, captions: sb.captions });
+  return { ...saved, project_id: projectId, title: sb.title, format: sb.format, total_duration_seconds: v.total, renderable: v.renderable, scenes: v.scenes, warnings: v.warnings };
 }
 
 /** A saved scene back into submit_storyboard input (drops derived fields, nulls become absent). */

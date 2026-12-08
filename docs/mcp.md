@@ -179,13 +179,16 @@ Rendering spends video credits, so `create_video` works in two steps:
    15 minutes). Nothing is held or charged.
 2. Show the cost to the user. Only after they agree, call again with `confirm: true` and the `quote_token`.
 
+`without_music: true` renders without the storyboard's music (to post with a platform's own sound). It is part
+of the quote: confirm with the same value you quoted with.
+
 The quote token is signed by the server and bound to the organisation, user, project, storyboard version,
 formats and cost. A changed storyboard, a different user or an expired quote is refused. Confirming the same
 quote twice returns the same job. Credits are **held** when the render starts, **charged** only when it
 succeeds and **released** if it fails; `retry_render` retries a platform failure on the same hold. The
 client never supplies a balance or a cost.
 
-Analysis (`analyse_media`) uses the plan's analysis allowance, counted in seconds.
+Analysis (`analyse_media`) uses the plan's analysis allowance, counted in seconds. Music files are analysed for tempo and beats and are not charged. Transcription for captions (`request_captions`) uses the same allowance.
 
 ## Tools
 
@@ -194,7 +197,9 @@ Analysis (`analyse_media`) uses the plan's analysis allowance, counted in second
 | A. Workspace | `get_platform_status`, `get_my_workspace`, `get_usage` |
 | B. Brand | `list_brands`, `get_brand_profile`, `create_brand_profile`, `update_brand_profile` |
 | C. Media | `search_media`, `get_media_details`, `create_media_upload`, `complete_media_upload`, `analyse_media`, `get_media_analysis` |
-| D. Projects and creative | `list_projects`, `get_project`, `create_project`, `create_video_brief`\*, `generate_video_concepts`\*, `generate_storyboard`\*, `submit_storyboard` |
+| D. Projects and creative | `list_projects`, `get_project`, `create_project`, `create_video_brief`\*, `generate_video_concepts`\*, `generate_storyboard`\*, `submit_storyboard` (with optional `soundtrack` and `captions`), `beat_sync_storyboard` |
+| D2. Captions | `get_captions_status`, `request_captions`\* (speech-to-text, needs transcription consent), `add_captions`, `get_transcript` |
+| D3. Templates | `list_templates` (live trend templates first, with their dates), `get_template` (fields, scenes and library coverage), `apply_template` (fills from the library and saves a storyboard; no AI, not charged), `save_as_template` (a storyboard becomes the workspace's own template; Creator plan and up), `archive_template` (or restore). Custom templates have ids starting `custom-`. `generate_storyboard` also takes `template_id` and `template_values` |
 | E. Render and export | `create_video`, `get_render_status`, `list_exports`, `get_export`, `retry_render` |
 
 \* Listed only when an AI provider is configured.
