@@ -3,7 +3,8 @@
 Status: **T1 built** (7 Dec 2026): the engine, 20 evergreen templates, the gallery and MCP tools
 (see "Built in T1" below). **T2 tooling built** (7 Dec 2026, see "Built in T2"); no trend is
 published yet, because that needs a curator. **T3 custom templates built** (7 Dec 2026, see
-"Built in T3"). T4 is still a plan. Asked for by the owner: "templates ready to use based off
+"Built in T3"). **T4 trend signals built, vendor-neutral** (8 Dec 2026, see "Built in T4"); no
+vendor is connected yet. Asked for by the owner: "templates ready to use based off
 trending social media videos as well as just general trends". Background: `docs/competitors/templify.md`
 (Templify's main pull is 1,000+ templates). Pricing already sells templates (Free "Basic", Starter
 "Standard", Creator 5 custom, Business and up unlimited custom), so this also closes a
@@ -200,6 +201,46 @@ the gallery reads the new tables.
   - sharing templates between an agency's client workspaces. "Client workspaces" isn't built
     yet; today one Agency workspace holds many brands, and brand lock covers that.
 
+## Built in T4 (vendor-neutral)
+
+The owner chose to build vendor-neutral first and focus on NZ and AU (8 Dec 2026). The research
+behind that choice (8 Dec 2026):
+- TikTok has no official trends API: Creative Center has none, and the Commercial Content API
+  covers only ads in the EU, EEA, UK and Switzerland.
+- Instagram has no Reels trends API.
+- Most paid "trend APIs" scrape the platforms' public pages (e.g. Apify actors, about US$8 per
+  1,000 trends) or sell hashtag analytics (TickerTrends, TrendsAPI). Their sources and
+  commercial terms need checking before any use.
+
+**Before it goes live:** apply migration `20261210000001_trend_signals` (owner approval; additive:
+one new staff-only table), after `20261208000001`. Rollback:
+`supabase/rollback/20261210000001_trend_signals.down.sql`.
+
+- **Trend signals inbox** on the staff page `/templates/trends`. A signal is a hashtag, sound or
+  format that looks like it's trending, with:
+  - the platform, region and the source's numbers;
+  - an optional link to a public post or page.
+  Signals are links and words only. Staff dismiss the noise, or choose "Draft template…": they
+  add notes on what the format looks like, the AI drafts a trend template from the signal plus
+  the notes, and the draft opens in the editor. Saving it marks the signal used and records the
+  template. Customers never see signals.
+- **Sources** (`src/server/trends/sources.ts`):
+  - CSV import today. Columns: platform, kind, title, region, and optionally id, description,
+    url, observed_at and any number columns. Rows that fail are skipped, with the line and the
+    reason.
+  - A trend-data vendor plugs in as a `TrendSource` in `configuredSources()` (switched on by
+    its API key), and gets a "Sync" button. A re-import updates the words and numbers and keeps
+    what staff decided.
+- **Regions:** NZ, AU and GLOBAL are kept. Other regions are skipped unless staff tick "Keep
+  regions outside NZ, AU and global" (CSV only; vendor syncs always filter).
+- **Sounds:** labelled as not usable in exports. A template drafted from a sound follows the
+  format and suggests a matching mood and tempo instead.
+- **Still to do, once there's a vendor:**
+  - choose one and check its data sources and commercial terms (no scraping where a platform's
+    terms forbid it);
+  - add its adapter and key;
+  - maybe schedule a daily sync.
+
 ## Phases
 
 1. **T1 engine + evergreen set (built).** Template schema, apply-to-project with footage matching, MCP tools,
@@ -208,7 +249,7 @@ the gallery reads the new tables.
    without music" option, the first curated drop.
 3. **T3 custom templates (built).** Save storyboard as template, brand-locked templates for agencies
    (Business and Agency plans), plan allowances enforced.
-4. **T4 (optional).** Trend-data vendor, region filters (NZ/AU first), "what's working" from
+4. **T4 (optional; the vendor-neutral inbox is built, no vendor yet).** Trend-data vendor, region filters (NZ/AU first), "what's working" from
    customers' own published results, if a posting integration exists.
 
 ## Needs the owner

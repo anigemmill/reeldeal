@@ -451,3 +451,15 @@ How it is wired: `docs/app.md`. Decisions:
   promises without client workspaces. Business gets it too, as the plan said.
 - **Downgrades never delete.** Templates stay saved and come back on upgrade.
 - **Needs owner approval:** migration `20261209000001_custom_templates` (additive).
+
+## Trend-data integration, phase T4 (2026-12-08)
+
+- **Vendor-neutral first** (owner's choice). There is no official TikTok or Instagram trends API,
+  and most vendors scrape. So signals land in a staff inbox from CSV today, and a vendor plugs in
+  behind one interface (`TrendSource`) once it's chosen and its terms are checked.
+- **NZ and AU first** (owner's choice), plus global signals. Other regions are skipped unless
+  staff opt in for a CSV.
+- **Signals are links and words only**, are seen by staff only (RLS), and never become templates
+  without a person: the AI drafts from the signal plus the curator's own notes, and a person
+  reviews and publishes.
+- **Needs owner approval:** migration `20261210000001_trend_signals` (additive).

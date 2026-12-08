@@ -3,7 +3,7 @@
 import { ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { trendDraft, trendList, trendPublish, trendRetire, trendSave } from "@/app/(app)/_actions/trends";
+import { signalLink, trendDraft, trendList, trendPublish, trendRetire, trendSave } from "@/app/(app)/_actions/trends";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -13,6 +13,7 @@ import { toast } from "@/components/ui/toast";
 import { getTemplate } from "@/lib/templates/catalogue";
 import { cleanValues, slotText, Template } from "@/lib/templates/schema";
 import { Structure } from "./templates-screen";
+import { TrendSignalsInbox, type SignalsData } from "./trend-signals-inbox";
 
 /*
   Trend drops, for Reeldeal staff only (the page 404s for everyone else; the service and the
@@ -35,7 +36,7 @@ const STATE: Record<string, { label: string; tone: "success" | "neutral" | "warn
 };
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" }) : "–");
 
-export function TrendManager({ initial, weeksDefault, starters, aiAvailable }: { initial: Item[]; weeksDefault: number; starters: { id: string; name: string }[]; aiAvailable: boolean }) {
+export function TrendManager({ initial, weeksDefault, starters, aiAvailable, signals }: { initial: Item[]; weeksDefault: number; starters: { id: string; name: string }[]; aiAvailable: boolean; signals: SignalsData }) {
   const [items, setItems] = useState(initial);
   const [json, setJson] = useState("");
   const [links, setLinks] = useState("");
@@ -44,12 +45,16 @@ export function TrendManager({ initial, weeksDefault, starters, aiAvailable }: {
   const [weeks, setWeeks] = useState(String(weeksDefault));
   const [busy, setBusy] = useState<string | null>(null);
   const [serverIssues, setServerIssues] = useState<string[]>([]);
+  // The signal the editor's draft came from; linked to the template when it's saved.
+  const [fromSignal, setFromSignal] = useState<{ id: string; title: string } | null>(null);
+  const [inboxKey, setInboxKey] = useState(0);
 
   const refresh = async () => {
     const r = await trendList();
     if (r.ok) setItems(r.data.templates as Item[]);
   };
-  const load = (definition: unknown, exampleLinks: string[] = []) => {
+  const load = (definition: unknown, exampleLinks: string[] = [], signal: { id: string; title: string } | null = null) => {
+    setFromSignal(signal);
     setJson(JSON.stringify(definition, null, 2));
     setLinks(exampleLinks.join("\n"));
     setServerIssues([]);
@@ -88,6 +93,11 @@ export function TrendManager({ initial, weeksDefault, starters, aiAvailable }: {
       return;
     }
     setServerIssues([]);
+    if (fromSignal) {
+      const l = await signalLink(fromSignal.id, r.data.id);
+      if (l.ok) setInboxKey((k) => k + 1);
+      setFromSignal(null);
+    }
     toast({ title: `Saved ${r.data.name} (v${r.data.version})`, description: r.data.note, tone: "success" });
     await refresh();
   };
@@ -156,8 +166,19 @@ export function TrendManager({ initial, weeksDefault, starters, aiAvailable }: {
         )}
       </section>
 
+      <TrendSignalsInbox
+        key={inboxKey}
+        initial={signals}
+        aiAvailable={aiAvailable}
+        onDraft={(d) => {
+          load(d.definition, d.example_links, { id: d.signal.id, title: d.signal.title });
+          toast({ title: "Draft ready", description: d.valid ? "Check the wording is your own, then save." : `${d.issues.length} thing(s) to fix before saving.`, tone: d.valid ? "success" : "warning" });
+        }}
+      />
+
       <section id="trend-editor" aria-labelledby="edit-h" className="flex scroll-mt-6 flex-col gap-5">
         <h2 id="edit-h" className="font-display text-xl font-semibold">Editor</h2>
+        {fromSignal ? <p className="text-sm text-ink-muted" role="status">Drafted from the signal “{fromSignal.title}”. Saving marks it used.</p> : null}
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
             <h3 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-ai" aria-hidden /> Draft with AI</h3>

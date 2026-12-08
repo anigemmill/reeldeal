@@ -19,7 +19,7 @@ import { forbidden, invalid, notFound, parseInput, unavailable } from "../errors
 export const TREND_WEEKS_DEFAULT = 6;
 const MAX_WEEKS = 12;
 
-async function staffOnly(sql: Sql) {
+export async function staffOnly(sql: Sql) {
   const [{ ok }] = await sql.query<{ ok: boolean }>("select private.is_staff() as ok");
   if (!ok) throw forbidden("Only Reeldeal staff can manage trend templates.");
 }
