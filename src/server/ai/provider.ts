@@ -19,10 +19,15 @@ export type GenerateRequest<T> = {
 
 export type GenerateResult<T> = { data: T; model: string; usage?: { input_tokens?: number; output_tokens?: number } };
 
+export type TranscribeRequest = { /** Local audio file (mono, small: the worker extracts it from the clip). */ path: string; filename: string; language?: string };
+export type TranscribeResult = { text: string; language: string | null; words: { start: number; end: number; text: string }[]; model: string };
+
 export interface AiProvider {
   readonly name: string;
   readonly model: string;
   generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>>;
+  /** Speech-to-text with word timings (captions). Absent when the provider can't do it. */
+  transcribe?(req: TranscribeRequest): Promise<TranscribeResult>;
 }
 
 /** JSON Schema for OpenAI strict structured outputs: every property required, no extras. */
@@ -47,12 +52,13 @@ export function strictJsonSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 /** Test double: returns canned data (or throws) and records calls. Never used outside tests. */
-export function createMockProvider(handler: (req: GenerateRequest<unknown>) => unknown): AiProvider & { calls: GenerateRequest<unknown>[] } {
+export function createMockProvider(handler: (req: GenerateRequest<unknown>) => unknown, transcribe?: (req: TranscribeRequest) => Promise<TranscribeResult>): AiProvider & { calls: GenerateRequest<unknown>[] } {
   const calls: GenerateRequest<unknown>[] = [];
   return {
     name: "mock",
     model: "mock-model",
     calls,
+    ...(transcribe ? { transcribe } : {}),
     async generate<T>(req: GenerateRequest<T>) {
       calls.push(req as GenerateRequest<unknown>);
       const raw = await handler(req as GenerateRequest<unknown>);

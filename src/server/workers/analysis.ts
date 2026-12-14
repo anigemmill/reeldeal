@@ -6,7 +6,8 @@ import { MediaDescriptionOutput } from "../ai/schemas";
 import { assertStillOwned, completeJob, reportProgress, type JobRow } from "../services/jobs";
 import { currentPeriod } from "../services/usage";
 import { ownedKey } from "../storage/types";
-import { detectSceneCuts, extractFrame, measureQuality, probe } from "./ffmpeg";
+import { analyseRhythm, BEAT_SAMPLE_RATE } from "../audio/beats";
+import { decodeMono, detectSceneCuts, extractFrame, measureQuality, probe, waveform } from "./ffmpeg";
 
 /*
   Media analysis worker. Real measurements with FFmpeg:
@@ -34,6 +35,7 @@ export async function runMediaAnalysis(p: Platform, job: JobRow, workDir: string
   await p.storage.downloadToFile(ownedKey(asset.storage_key, asset.org_id), local);
 
   if (asset.kind === "image") return analyseImage(p, job, asset, local, workDir);
+  if (asset.kind === "audio") return analyseAudio(p, job, asset, local, workDir);
 
   await sys((sql) => reportProgress(sql, job.id, "reading metadata", 15));
   let meta;
@@ -137,5 +139,33 @@ async function analyseImage(p: Platform, job: JobRow, asset: { id: string; org_i
     );
     await sql.query("update public.media_assets set status = 'ready', width = $2, height = $3 where id = $1", [asset.id, meta.width, meta.height]);
     await completeJob(sql, job.id, { media_id: asset.id, width: meta.width, height: meta.height, thumbnail: true });
+  });
+}
+
+/**
+ * Audio (music beds): duration, tempo and beat times for beat sync, and a waveform for the
+ * timeline. Measured locally with FFmpeg; nothing is sent to an AI provider. Not charged to
+ * the analysis allowance (that covers footage).
+ */
+async function analyseAudio(p: Platform, job: JobRow, asset: { id: string; org_id: string; title: string }, local: string, workDir: string) {
+  const sys = <T>(fn: (sql: Sql) => Promise<T>) => p.db.system(fn);
+  await sys((sql) => reportProgress(sql, job.id, "reading audio", 20));
+  const meta = await probe(p.media, local).catch(() => null);
+  if (!meta?.has_audio || !meta.duration_seconds) {
+    await sys((sql) => sql.query("update public.media_assets set status = 'failed' where id = $1", [asset.id]));
+    throw Object.assign(new Error("This file could not be read as audio"), { retryable: false });
+  }
+  await sys((sql) => reportProgress(sql, job.id, "finding the beat", 50));
+  const samples = await decodeMono(p.media, local, join(workDir, "mono.f32"), BEAT_SAMPLE_RATE);
+  const rhythm = analyseRhythm(samples);
+  const technical = { ...meta, rhythm, waveform: waveform(samples) };
+  await sys(async (sql) => {
+    await assertStillOwned(sql, job);
+    await sql.query(
+      `insert into public.media_analysis (org_id, media_id, job_id, technical, scenes, quality, ai) values ($1, $2, $3, $4::text::jsonb, '[]'::jsonb, $5::text::jsonb, null)`,
+      [asset.org_id, asset.id, job.id, JSON.stringify(technical), JSON.stringify({ score: null, method: "audio is not scored" })],
+    );
+    await sql.query("update public.media_assets set status = 'ready', duration_seconds = $2 where id = $1", [asset.id, meta.duration_seconds]);
+    await completeJob(sql, job.id, { media_id: asset.id, duration_seconds: meta.duration_seconds, bpm: rhythm.bpm, beats: rhythm.beats.length, beat_confidence: rhythm.confidence });
   });
 }

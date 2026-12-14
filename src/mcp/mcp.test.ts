@@ -27,7 +27,10 @@ import { TOOLS } from "./tools";
   AI is a mock provider: no live AI calls.
 */
 let t: Awaited<ReturnType<typeof createTestPlatform>>;
-const ai = createMockProvider(() => ({}));
+const ai = createMockProvider(
+  () => ({}),
+  async () => ({ text: "", language: null, words: [], model: "mock-stt" }),
+);
 
 async function connect(token: string) {
   const server = createMcpServer(t.p, { resolvePrincipal: () => verifyAccessToken(t.p.db, token) });

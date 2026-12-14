@@ -386,3 +386,80 @@ How it is wired: `docs/app.md`. Decisions:
 - **`SIGN_UP_OPEN = true`** at the owner's request: "Start free", plan and prompt buttons go to
   sign-up again and the Sign in links are back. Supabase Auth, Resend email (link-scanner-safe
   Confirm page), the database (TLS, `reeldeal_web`) and R2 storage are all live in production.
+
+## Music, beat sync and captions (2026-12-07)
+
+- **Built after the Templify comparison** (`docs/competitors/templify.md`): pricing already sold
+  music and captions. Details and go-live steps: `docs/audio-captions.md`.
+- **Music comes from the customer's own library, with a rights confirmation** recorded per
+  storyboard version, until the owner chooses a licensing partner. Nothing suggests a stock library exists.
+- **Beat tracking runs locally** (own TypeScript implementation on FFmpeg-decoded audio): no new
+  dependency, nothing sent to AI, not charged.
+- **Transcription has its own consent switch**, separate from AI media analysis, because it sends
+  sound rather than keyframes. Off by default; admins only. Charged to the analysis allowance.
+- **Captions are stored per clip in source time**, so edits survive trimming, re-ordering and beat sync.
+- **Lower captions sit above the bottom fifth of vertical video** (platform UI); on-screen text over
+  footage moves to the top when they're on.
+- **Needs owner approval:** migration `20261207000001_music_captions` (additive), and a Privacy
+  Policy line about transcription.
+
+## Templates, phase T1 (2026-12-07)
+
+- **Templates are recipes filled from the customer's own footage**, not fixed designs. Applying one
+  saves an ordinary storyboard version, edited in Studio like any other. Plan: `docs/templates-plan.md`.
+- **Reeldeal's templates live in code** (`src/lib/templates/catalogue.ts`), so there is no migration
+  for T1. Customer-made templates (T3) will need a table.
+- **No invented footage or facts:** shots with no match are left as "Needs footage"; stand-ins are
+  flagged; offers, reviews and names come only from what the customer types (reviews word for word).
+- **Applying a template is free and uses no AI.** The AI option (`generate_storyboard` with
+  `template_id`) follows the normal AI rules.
+- **Free gets 6 basic templates, paid plans all 20** (`templateTier` in `config/pricing.json`, matching
+  "Basic templates" and "Standard templates" on the pricing page).
+- **Cards show the template's structure, not sample video**, until Reeldeal has sample footage it
+  owns or licenses.
+
+## Trend drops, phase T2 (2026-12-07)
+
+- **Trend templates live in the database**, unlike the built-in ones, so a drop goes live without a
+  release (migration `20261208000001_trend_templates`). Same definition format as the built-in templates.
+- **Reeldeal staff are a separate list** (`platform_staff`), not a workspace role: workspace owners
+  must not be able to publish to every customer. It is edited only from the command line
+  (`npm run staff`), never from the app.
+- **Trends retire themselves**: 6 weeks by default (1–12), enforced in RLS, so an expired trend can't be
+  listed or applied even if a screen is stale. Versions are immutable; nothing is deleted.
+- **No invented trends.** The tooling is built but nothing is published: a trend needs someone watching
+  the platforms (owner decision: who, and how often). The AI helper only drafts from the curator's own
+  description and saves nothing.
+- **Never copy creators:** templates describe a format; example links open the original post on its
+  platform and nothing is embedded, downloaded or re-hosted.
+- **Export without music** is part of the signed quote, so the confirmed render matches what was quoted.
+  Same credits.
+- **Needs owner approval:** migration `20261208000001_trend_templates` (additive), plus
+  `20261207000001_music_captions` if not yet applied.
+
+## Custom templates, phase T3 (2026-12-07)
+
+- **A workspace's own templates are stored apart from Reeldeal's** (`org_templates`, migration
+  `20261209000001_custom_templates`), with the same definition format and engine. Their ids
+  (`custom-<uuid>`) can't clash with Reeldeal's slugs; trend ids may not start `custom-`.
+- **Saving from a storyboard needs no AI.** The recipe comes from the footage analysis Reeldeal
+  already has, and the person edits it in a form before saving. The brand name becomes a field so
+  the template doesn't repeat one business's name.
+- **Allowances live in `config/pricing.json`** (`customTemplates`, `brandLockedTemplates`), and the
+  pricing check keeps the comparison table in step. Archived templates don't count.
+- **Brand lock means "always this brand"**, which is what "Custom branded templates" on Agency
+  promises without client workspaces. Business gets it too, as the plan said.
+- **Downgrades never delete.** Templates stay saved and come back on upgrade.
+- **Needs owner approval:** migration `20261209000001_custom_templates` (additive).
+
+## Trend-data integration, phase T4 (2026-12-08)
+
+- **Vendor-neutral first** (owner's choice). There is no official TikTok or Instagram trends API,
+  and most vendors scrape. So signals land in a staff inbox from CSV today, and a vendor plugs in
+  behind one interface (`TrendSource`) once it's chosen and its terms are checked.
+- **NZ and AU first** (owner's choice), plus global signals. Other regions are skipped unless
+  staff opt in for a CSV.
+- **Signals are links and words only**, are seen by staff only (RLS), and never become templates
+  without a person: the AI drafts from the signal plus the curator's own notes, and a person
+  reviews and publishes.
+- **Needs owner approval:** migration `20261210000001_trend_signals` (additive).

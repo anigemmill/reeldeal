@@ -52,6 +52,11 @@ async function Exports() {
                   <Badge tone="outline" size="sm">
                     {x.format}
                   </Badge>
+                  {x.without_music ? (
+                    <Badge tone="outline" size="sm">
+                      Without music
+                    </Badge>
+                  ) : null}
                   {duration(x.duration_seconds)} · {x.width}×{x.height} · {bytes(x.size_bytes)} · {relativeTime(x.created_at)}
                 </p>
               </div>

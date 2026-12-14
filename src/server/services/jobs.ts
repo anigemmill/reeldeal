@@ -8,7 +8,7 @@ import { notFound } from "../errors";
   (org_id, kind, idempotency_key) is unique, so retries of the same request return
   the existing job instead of starting another one.
 */
-export type JobKind = "media_analysis" | "render";
+export type JobKind = "media_analysis" | "render" | "transcription";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export type JobRow = {

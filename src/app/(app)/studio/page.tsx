@@ -42,6 +42,7 @@ async function Studio({ searchParams }: PageProps<"/studio">) {
       brand={brand ? { name: (brand as { name: string }).name, colours: ((brand as { colours?: { name: string; hex: string }[] }).colours ?? []), typography: ((brand as { typography?: { headings?: string; body?: string } }).typography ?? null) } : null}
       workspaceName={memberships.find((m) => m.org_id === ctx.principal.orgId)?.name ?? ""}
       canEdit={canEdit}
+      canManage={permissionsFor(ctx.principal).can_manage_workspace}
       aiConfigured={Boolean(ctx.ai)}
     />
   );

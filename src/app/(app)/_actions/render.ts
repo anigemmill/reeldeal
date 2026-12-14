@@ -8,17 +8,17 @@ import type { FORMATS } from "@/server/services/projects";
   Rendering from the web app: the same two-step, server-quoted flow as MCP.
   quoteRender never starts work; confirmRender needs the server-signed quote.
 */
-export async function quoteRender(projectId: string, storyboardId: string, formats?: (typeof FORMATS)[number][]) {
+export async function quoteRender(projectId: string, storyboardId: string, formats?: (typeof FORMATS)[number][], withoutMusic = false) {
   return withCtx(async (ctx) => {
-    const r = await createVideo(ctx, { project_id: projectId, storyboard_id: storyboardId, formats });
+    const r = await createVideo(ctx, { project_id: projectId, storyboard_id: storyboardId, formats, without_music: withoutMusic });
     if (r.status !== "confirmation_required") throw new Error("unexpected render state");
     return r.quote;
   });
 }
 
-export async function confirmRender(projectId: string, storyboardId: string, quoteToken: string, formats?: (typeof FORMATS)[number][]) {
+export async function confirmRender(projectId: string, storyboardId: string, quoteToken: string, formats?: (typeof FORMATS)[number][], withoutMusic = false) {
   return withCtx(async (ctx) => {
-    const r = await createVideo(ctx, { project_id: projectId, storyboard_id: storyboardId, formats, confirm: true, quote_token: quoteToken });
+    const r = await createVideo(ctx, { project_id: projectId, storyboard_id: storyboardId, formats, confirm: true, quote_token: quoteToken, without_music: withoutMusic });
     if (r.status !== "queued") throw new Error("unexpected render state");
     return r.job;
   });

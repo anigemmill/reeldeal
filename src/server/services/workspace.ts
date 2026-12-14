@@ -58,3 +58,16 @@ export async function setAiMediaConsent(ctx: Ctx, enabled: boolean) {
   if (!row) throw new AppError("forbidden", "Only workspace admins can change this setting");
   return { ai_media_analysis_consent: row.ai_media_analysis_consent };
 }
+
+/**
+ * The workspace's consent to send clips' SOUND (not their picture) to the AI provider for
+ * speech-to-text, to make captions. Separate from media analysis consent. Admins and owners only; off by default.
+ */
+export async function setTranscriptionConsent(ctx: Ctx, enabled: boolean) {
+  requireRole(ctx.principal, "admin");
+  const [row] = await asUser(ctx, (sql) =>
+    sql.query<{ ai_transcription_consent: boolean }>("update public.organisations set ai_transcription_consent = $2 where id = $1 returning ai_transcription_consent", [ctx.principal.orgId, enabled]),
+  );
+  if (!row) throw new AppError("forbidden", "Only workspace admins can change this setting");
+  return { ai_transcription_consent: row.ai_transcription_consent };
+}

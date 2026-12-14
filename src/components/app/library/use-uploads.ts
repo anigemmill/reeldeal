@@ -18,8 +18,12 @@ export const ACCEPT: Record<string, string> = {
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  aac: "audio/aac",
+  m4a: "audio/mp4",
 };
-export const ACCEPT_ATTR = [...new Set(Object.values(ACCEPT))].join(",") + ",.mov,.mp4,.webm,.jpg,.jpeg,.png,.webp";
+export const ACCEPT_ATTR = [...new Set(Object.values(ACCEPT))].join(",") + ",.mov,.mp4,.webm,.jpg,.jpeg,.png,.webp,.mp3,.wav,.aac,.m4a";
 
 export type UploadPhase = "queued" | "preparing" | "uploading" | "finishing" | "done" | "failed" | "cancelled";
 export type UploadItem = {

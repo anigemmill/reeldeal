@@ -24,7 +24,8 @@ import { availableVideoCredits, currentPeriod, ensureGrant } from "./usage";
 
 const QUOTE_TTL_SECONDS = 15 * 60;
 
-type QuotePayload = { o: string; u: string; p: string; s: string; f: string[]; c: number; e: number; n: string };
+/** m: 1 when the music is left out (the quote covers exactly that choice). */
+type QuotePayload = { o: string; u: string; p: string; s: string; f: string[]; c: number; m?: 1; e: number; n: string };
 
 const sign = (secret: string, body: string) => createHmac("sha256", secret).update(body).digest("base64url");
 
@@ -48,10 +49,10 @@ export function verifyQuoteToken(secret: string, token: string): QuotePayload {
 
 async function loadRenderable(sql: Sql, orgId: string, projectId: string, storyboardId?: string) {
   const project = await loadProject(sql, orgId, projectId);
-  const [sb] = await sql.query<{ id: string; version: number; title: string; format: string; scenes: Scene[]; total_duration_seconds: string }>(
+  const [sb] = await sql.query<{ id: string; version: number; title: string; format: string; scenes: Scene[]; total_duration_seconds: string; has_music: boolean }>(
     storyboardId
-      ? "select id, version, title, format, scenes, total_duration_seconds from public.storyboards where org_id = $1 and project_id = $2 and id = $3"
-      : "select id, version, title, format, scenes, total_duration_seconds from public.storyboards where org_id = $1 and project_id = $2 order by version desc limit 1",
+      ? "select id, version, title, format, scenes, total_duration_seconds, soundtrack is not null as has_music from public.storyboards where org_id = $1 and project_id = $2 and id = $3"
+      : "select id, version, title, format, scenes, total_duration_seconds, soundtrack is not null as has_music from public.storyboards where org_id = $1 and project_id = $2 order by version desc limit 1",
     storyboardId ? [orgId, projectId, storyboardId] : [orgId, projectId],
   );
   if (!sb) throw storyboardId ? notFound("Storyboard") : invalid("This project has no storyboard yet. Create one with generate_storyboard or submit_storyboard.");
@@ -67,6 +68,8 @@ export const CreateVideoInput = z.object({
   formats: z.array(z.enum(FORMATS)).min(1).max(4).optional(),
   confirm: z.boolean().optional(),
   quote_token: z.string().max(2000).optional(),
+  /** Leave the storyboard's music out of this export (e.g. to add a sound the platform licenses when posting). Cuts stay where they are. */
+  without_music: z.boolean().optional(),
 });
 
 export async function createVideo(ctx: Ctx, raw: z.infer<typeof CreateVideoInput>) {
@@ -81,25 +84,27 @@ export async function createVideo(ctx: Ctx, raw: z.infer<typeof CreateVideoInput
   await ctx.db.system((sys) => ensureGrant(sys, ctx.principal.orgId));
   const [org] = await asUser(ctx, (sql) => sql.query<{ plan_id: string }>("select plan_id from public.organisations where id = $1", [ctx.principal.orgId]));
   const available = await asUser(ctx, (sql) => availableVideoCredits(sql, ctx.principal.orgId, org.plan_id));
+  const withoutMusic = Boolean(i.without_music && r.storyboard.has_music);
   const breakdown = {
     video_length_seconds: r.seconds,
+    music: r.storyboard.has_music ? (withoutMusic ? "left out" : "included") : "none",
     formats,
     credits,
     rule: "1 credit per video up to 60s (2 up to 120s, 3 up to 5 min), +1 per extra format. Charged only if the render succeeds.",
   };
 
   if (!i.confirm || !i.quote_token) {
-    const q = issueQuoteToken(ctx.signingSecret, { o: ctx.principal.orgId, u: ctx.principal.userId, p: r.project.id, s: r.storyboard.id, f: formats, c: credits });
+    const q = issueQuoteToken(ctx.signingSecret, { o: ctx.principal.orgId, u: ctx.principal.userId, p: r.project.id, s: r.storyboard.id, f: formats, c: credits, ...(withoutMusic ? { m: 1 as const } : {}) });
     return {
       status: "confirmation_required" as const,
-      message: `Rendering "${r.storyboard.title}" (v${r.storyboard.version}) costs ${credits} video credit${credits === 1 ? "" : "s"}. You have ${available} available. Ask the user to confirm, then call create_video again with confirm: true and this quote_token.`,
+      message: `Rendering "${r.storyboard.title}" (v${r.storyboard.version})${withoutMusic ? " without its music" : ""} costs ${credits} video credit${credits === 1 ? "" : "s"}. You have ${available} available. Ask the user to confirm, then call create_video again with confirm: true and this quote_token.`,
       quote: { ...breakdown, available_credits: available, enough_credits: available >= credits, storyboard_id: r.storyboard.id, quote_token: q.token, expires_at: q.expiresAt },
     };
   }
 
   requireScope(ctx.principal, "mcp:render");
   const q = verifyQuoteToken(ctx.signingSecret, i.quote_token);
-  if (q.o !== ctx.principal.orgId || q.u !== ctx.principal.userId || q.p !== r.project.id || q.s !== r.storyboard.id || q.f.join() !== formats.join()) {
+  if (q.o !== ctx.principal.orgId || q.u !== ctx.principal.userId || q.p !== r.project.id || q.s !== r.storyboard.id || q.f.join() !== formats.join() || Boolean(q.m) !== withoutMusic) {
     throw invalid("This quote was issued for a different video. Request a new quote.");
   }
   if (q.c !== credits) throw new AppError("conflict", `The price changed (quoted ${q.c}, now ${credits}). Request a new quote.`);
@@ -114,7 +119,7 @@ export async function createVideo(ctx: Ctx, raw: z.infer<typeof CreateVideoInput
       orgId: ctx.principal.orgId,
       kind: "render",
       idempotencyKey: `render:${q.n}`,
-      input: { project_id: r.project.id, storyboard_id: r.storyboard.id, formats, credits, seconds: r.seconds },
+      input: { project_id: r.project.id, storyboard_id: r.storyboard.id, formats, credits, seconds: r.seconds, ...(withoutMusic ? { without_music: true } : {}) },
       projectId: r.project.id,
       createdBy: ctx.principal.userId,
       creditsHeld: credits,
@@ -205,7 +210,7 @@ export async function retryRender(ctx: Ctx, jobId: string) {
 
 /* ---- exports ------------------------------------------------------------- */
 
-type ExportRow = { id: string; project_id: string; project_name?: string; job_id: string; storyboard_id: string | null; format: string; status: string; storage_key: string | null; mime_type: string | null; size_bytes: string | null; duration_seconds: string | null; width: number | null; height: number | null; created_at: string };
+type ExportRow = { id: string; project_id: string; project_name?: string; without_music?: boolean | null; job_id: string; storyboard_id: string | null; format: string; status: string; storage_key: string | null; mime_type: string | null; size_bytes: string | null; duration_seconds: string | null; width: number | null; height: number | null; created_at: string };
 
 const presentExport = (e: ExportRow) => ({
   export_id: e.id,
@@ -215,6 +220,8 @@ const presentExport = (e: ExportRow) => ({
   storyboard_id: e.storyboard_id,
   format: e.format,
   status: e.status,
+  /** The storyboard had music but this export was made without it. */
+  without_music: Boolean(e.without_music),
   mime_type: e.mime_type,
   size_bytes: num(e.size_bytes),
   duration_seconds: num(e.duration_seconds),
@@ -229,7 +236,7 @@ export async function listExports(ctx: Ctx, opts: { project_id?: string; status?
   if (opts.project_id) where += ` and e.project_id = $${params.push(opts.project_id)}`;
   if (opts.status) where += ` and e.status = $${params.push(opts.status)}`;
   const rows = await asUser(ctx, (sql) =>
-    sql.query<ExportRow>(`select e.*, p.name as project_name from public.exports e join public.projects p on p.id = e.project_id where ${where} order by e.created_at desc limit ${Math.min(opts.limit ?? 20, 50)}`, params),
+    sql.query<ExportRow>(`select e.*, p.name as project_name, (j.input ->> 'without_music')::boolean as without_music from public.exports e join public.projects p on p.id = e.project_id left join public.jobs j on j.id = e.job_id where ${where} order by e.created_at desc limit ${Math.min(opts.limit ?? 20, 50)}`, params),
   );
   const failedRenders = await asUser(ctx, (sql) =>
     sql.query<JobRow>(`select * from public.jobs where org_id = $1 and kind = 'render' and status = 'failed' ${opts.project_id ? "and project_id = $2" : ""} order by created_at desc limit 10`, opts.project_id ? [ctx.principal.orgId, opts.project_id] : [ctx.principal.orgId]),
@@ -239,7 +246,7 @@ export async function listExports(ctx: Ctx, opts: { project_id?: string; status?
 
 export async function getExport(ctx: Ctx, exportId: string, opts: { includeDownloadUrl?: boolean } = {}) {
   const [e] = await asUser(ctx, (sql) =>
-    sql.query<ExportRow>("select e.*, p.name as project_name from public.exports e join public.projects p on p.id = e.project_id where e.org_id = $1 and e.id = $2", [ctx.principal.orgId, exportId]),
+    sql.query<ExportRow>("select e.*, p.name as project_name, (j.input ->> 'without_music')::boolean as without_music from public.exports e join public.projects p on p.id = e.project_id left join public.jobs j on j.id = e.job_id where e.org_id = $1 and e.id = $2", [ctx.principal.orgId, exportId]),
   );
   if (!e) throw notFound("Export");
   let download: { url: string; expires_at: string } | null = null;

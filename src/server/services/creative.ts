@@ -7,6 +7,8 @@ import { BriefOutput, ConceptsOutput, StoryboardOutput } from "../ai/schemas";
 import { getBrand } from "./brands";
 import { searchMedia } from "./media";
 import { FORMATS, loadProject, saveStoryboard, validateScenes } from "./projects";
+import { templateRecipe } from "./templates";
+import { totalSeconds } from "@/lib/templates/schema";
 
 /*
   Creative AI: briefs, concepts and storyboards. The model receives the user's
@@ -178,6 +180,10 @@ export const StoryboardInput = z.object({
   base_storyboard_id: z.uuid().optional(),
   format: z.enum(FORMATS).optional(),
   duration_seconds: z.number().int().min(5).max(300).optional(),
+  /** Follow one of Reeldeal's templates (list_templates); the AI writes it from the brand and footage. */
+  template_id: z.string().max(60).optional(),
+  /** Values for the template's fields, where known. */
+  template_values: z.record(z.string().max(40), z.string().max(200)).optional(),
 });
 
 export async function generateStoryboard(ctx: Ctx, raw: z.infer<typeof StoryboardInput>) {
@@ -200,8 +206,10 @@ export async function generateStoryboard(ctx: Ctx, raw: z.infer<typeof Storyboar
     if (!b) throw notFound("Storyboard");
     base = b;
   }
-  const format = i.format ?? (base?.format as (typeof FORMATS)[number] | undefined) ?? (brief?.brief.format as (typeof FORMATS)[number] | undefined) ?? (project.formats[0] as (typeof FORMATS)[number]);
-  const duration = i.duration_seconds ?? brief?.brief.duration_seconds ?? project.duration_seconds ?? 30;
+  const recipe = i.template_id ? await templateRecipe(ctx, i.template_id, i.template_values) : null;
+  const templateFormat = recipe && !recipe.template.formats.includes(project.formats[0] as never) ? recipe.template.formats[0] : undefined;
+  const format = i.format ?? templateFormat ?? (base?.format as (typeof FORMATS)[number] | undefined) ?? (brief?.brief.format as (typeof FORMATS)[number] | undefined) ?? (project.formats[0] as (typeof FORMATS)[number]);
+  const duration = i.duration_seconds ?? (recipe ? Math.max(5, Math.round(totalSeconds(recipe.template))) : undefined) ?? brief?.brief.duration_seconds ?? project.duration_seconds ?? 30;
   const { brand: brandRow, text: brand } = await brandText(ctx, project.brand_id);
   const footage = await candidates(ctx, [project.name, project.objective, project.description, brief?.request, i.direction].filter(Boolean).join(". "), project.id);
   const { data, model } = await ai.generate({
@@ -212,7 +220,7 @@ export async function generateStoryboard(ctx: Ctx, raw: z.infer<typeof Storyboar
 - Scene durations must add up to about ${duration} seconds (within 10%).
 - For each scene with footage, set asset_id from the footage list and source_in_seconds so that source_in_seconds + duration_seconds is within that clip's length.
 - On-screen text: at most 8 words per scene. The last scene carries the call to action.
-- Transitions: cut, dissolve or fade only.${base ? "\n- You are REVISING the current storyboard below: apply the change in <request> and keep everything else as it is." : ""}`,
+- Transitions: cut, dissolve or fade only.${recipe ? `\n- ${recipe.text}` : ""}${base ? "\n- You are REVISING the current storyboard below: apply the change in <request> and keep everything else as it is." : ""}`,
     user: `Project: ${project.name}\nObjective: ${project.objective ?? "-"}\nAudience: ${project.audience ?? "-"}\nDescription: ${project.description ?? "-"}\n${brief ? `Brief (JSON): ${JSON.stringify(brief.brief)}\n` : ""}${concept ? `Chosen concept (JSON): ${JSON.stringify(concept)}\n` : ""}${base ? `Current storyboard (JSON): ${JSON.stringify({ title: base.title, scenes: base.scenes })}\n` : ""}${i.direction ? `<request>\n${i.direction}\n</request>\n` : ""}Brand profile:\n${brand}\n\nFootage list:\n${footageList(footage)}`,
   });
   const v = await asUser(ctx, (sql) => validateScenes(sql, ctx.principal.orgId, data.scenes, "lenient"));

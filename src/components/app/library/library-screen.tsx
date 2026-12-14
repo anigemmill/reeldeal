@@ -38,12 +38,13 @@ export type LibraryItem = {
   thumbnail_url?: string | null;
 };
 export type Activity = { id: string; status: string; analysis: { status: string; stage: string | null; progress_percent: number | null; error: string | null } | null };
-type Filters = { query: string; kind: "" | "video" | "image"; status: "" | "ready" | "analysing" | "uploaded" | "failed"; sort: "relevance" | "newest" | "best_quality" | "longest" };
+type Filters = { query: string; kind: "" | "video" | "image" | "audio"; status: "" | "ready" | "analysing" | "uploaded" | "failed"; sort: "relevance" | "newest" | "best_quality" | "longest" };
 
 const KIND_FILTERS = [
   { v: "", l: "All" },
   { v: "video", l: "Video" },
   { v: "image", l: "Images" },
+  { v: "audio", l: "Music" },
 ] as const;
 const STATUS_FILTERS = [
   { v: "", l: "Any status" },
@@ -188,7 +189,7 @@ export function LibraryScreen(props: {
             <UploadCloud className="size-6" aria-hidden />
           </span>
           <p className="font-display text-lg font-semibold">Drop footage here</p>
-          <p className="text-[13px] leading-normal text-ink-muted">MP4, MOV or WebM video (up to 20 GB) and JPEG, PNG or WebP images. Large files upload in parts and can resume.</p>
+          <p className="text-[13px] leading-normal text-ink-muted">MP4, MOV or WebM video (up to 20 GB), JPEG, PNG or WebP images, and MP3, WAV, AAC or M4A music. Large files upload in parts and can resume.</p>
           <Button size="sm" variant="secondary" onClick={() => fileInput.current?.click()} disabled={!props.canEdit}>
             Choose files
           </Button>

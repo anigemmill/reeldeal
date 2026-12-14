@@ -49,5 +49,10 @@ export function createFixtureProvider(): AiProvider {
     name: "fixture (test output, not AI)",
     model: "fixture",
     generate: async (req) => ({ ...(await p.generate(req)), model: "fixture" }),
+    // Test transcript: the same fixed words for every clip, one every half second.
+    transcribe: async () => {
+      const words = "This is a test transcript from the fixture provider".split(" ").map((text, i) => ({ start: 0.2 + i * 0.45, end: 0.6 + i * 0.45, text }));
+      return { text: words.map((w) => w.text).join(" "), language: "en", words, model: "fixture" };
+    },
   } as AiProvider;
 }
